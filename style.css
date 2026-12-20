@@ -162,3 +162,12 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .pb.sel{background:var(--acc);color:#fff;border-radius:6px}
 .selbar{position:sticky;bottom:12px;margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:10px 14px;box-shadow:0 6px 20px #0004;z-index:5}
 .selbar span{flex:1;font-weight:600;min-width:140px}
+.team-add{grid-template-columns:1fr 1fr auto;margin-top:12px}
+@media(max-width:600px){.team-add{grid-template-columns:1fr}}
+.plan-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.plan-head h2{margin:0}
+.plan-head select,select.who{min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
+select.who{display:block;margin-top:8px;max-width:100%}
+select.who.none{border-color:#ff6b4a;color:light-dark(#b8391c,#ffab96)}
+.plan .t label{display:block;cursor:pointer}
+.dlg h3{margin:18px 0 6px;font-size:17px}

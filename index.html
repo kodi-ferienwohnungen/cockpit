@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 
@@ -79,7 +79,9 @@
     <div class="top"><div><h1>Reinigungsplan</h1><p>Zeit-Anfragen von Gästen, neue Buchungen und Stornos, dazu alle Reinigungen der nächsten Wochen</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
     <div class="card" id="push-card" hidden><h2>Benachrichtigungen</h2><p class="sub">Damit du sofort erfährst, wenn spontan gebucht oder storniert wird oder ein Gast eine andere Check-in- oder Check-out-Zeit möchte.</p><button class="btn pri" type="button" id="push">Benachrichtigungen aktivieren</button><p class="msg" id="push-msg"></p></div>
     <div class="card"><h2>Anfragen und Meldungen</h2><div id="events"><p class="empty">Lade …</p></div></div>
-    <div class="card plan"><h2>Reinigungen</h2><div id="plan"></div></div>
+    <div class="card" id="team-card"><h2>Team</h2><p class="sub">Lege deine Reinigungskräfte an und teile sie unten den Reinigungen zu. Jede Kraft bekommt einen eigenen Kalender-Link: Ihre Reinigungen erscheinen dann automatisch in ihrem Handy-Kalender.</p><div id="team"><p class="empty">Lade …</p></div>
+      <form id="team-form" class="pf team-add"><input type="text" id="tm-name" placeholder="Name" maxlength="60" required><input type="tel" id="tm-phone" placeholder="Handynummer (für WhatsApp, optional)" maxlength="40"><button class="btn pri" type="submit">Hinzufügen</button></form><p class="msg" id="team-msg"></p></div>
+    <div class="card plan"><div class="plan-head"><h2>Reinigungen</h2><select id="plan-filter" aria-label="Filter"><option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option></select></div><div id="plan"></div></div>
   </section>
 
   <section class="view" id="v-umsatz">
@@ -92,6 +94,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

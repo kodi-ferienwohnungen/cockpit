@@ -18,7 +18,7 @@ const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Ges
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 
-let data = null, role = null, off = -14, cur = null, rates = {};
+let data = null, role = null, off = -14, cur = null, rates = {}, team = [];
 
 // ---------- Anmeldung ----------
 $("login-form").addEventListener("submit", async (e) => {
@@ -58,6 +58,7 @@ async function load() {
     try { localStorage.setItem("kodi-cache", JSON.stringify(data)); } catch {}
     render();
     loadEvents();
+    loadTeam();
   } catch (e) {
     $("error").textContent = e.message === "Kein Zugriff"
       ? "Du bist angemeldet, hast aber noch keine Freigabe. Sag Daniel Bescheid, dann wird dein Zugang freigeschaltet."
@@ -297,17 +298,72 @@ $("next-wk").addEventListener("click", () => calBox().scrollBy({ left: 7 * colW(
 $("now").addEventListener("click", () => calBox().scrollTo({ left: colX(-2), behavior: "smooth" }));
 
 function renderPlan() {
-  const p = data.cleaning ?? [];
+  const p = data.cleaning ?? [], f = $("plan-filter").value;
+  const opts = (sel) => `<option value="">Nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}"${m.id === sel ? " selected" : ""}>${esc(m.name)}</option>`).join("");
   let last = "";
-  $("plan").innerHTML = p.map((c) => {
+  $("plan").innerHTML = p.filter((c) => f === "" || String(c.cleanerId ?? 0) === f).map((c) => {
     const head = c.date !== last ? `<h3 style="margin:18px 0 4px">${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</h3>` : "";
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
-    return `${head}<label class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</label>`;
-  }).join("") || '<p class="empty">Keine Reinigungen geplant.</p>';
+    const who = team.length ? `<select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select>` : "";
+    return `${head}<div class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t"><label for="clean-${esc(c.id)}">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></label>${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
+  }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   // Abgehakte Reinigungen merken (nur auf diesem Gerät)
   let done = {}; try { done = JSON.parse(localStorage.getItem("kodi-clean") || "{}"); } catch {}
   document.querySelectorAll("#plan .chk").forEach((c) => { c.checked = !!done[c.id]; c.addEventListener("change", () => { done[c.id] = c.checked; try { localStorage.setItem("kodi-clean", JSON.stringify(done)); } catch {} }); });
+}
+$("plan-filter").addEventListener("change", renderPlan);
+$("plan").addEventListener("change", async (e) => {
+  const s = e.target.closest("select.who"); if (!s) return;
+  const c = data.cleaning.find((x) => String(x.id) === s.dataset.id); if (!c) return;
+  const before = c.cleanerId ?? null;
+  c.cleanerId = s.value ? Number(s.value) : null;
+  s.classList.toggle("none", !s.value); s.disabled = true;
+  try { await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId, note: c.cleanNote ?? null }) }); }
+  catch (err) { c.cleanerId = before; alertMsg("Zuteilung hat nicht geklappt: " + err.message); renderPlan(); }
+  finally { s.disabled = false; }
+});
+function alertMsg(t) { $("team-msg").textContent = t; }
+
+// ---------- Team der Putzfirma ----------
+
+async function loadTeam() {
+  try { team = (await api("?action=team")).cleaners ?? []; } catch (e) { $("team").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const f = $("plan-filter"), keep = f.value;
+  f.innerHTML = `<option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}">Nur ${esc(m.name)}</option>`).join("");
+  f.value = [...f.options].some((o) => o.value === keep) ? keep : "";
+  const count = (id) => (data?.cleaning ?? []).filter((c) => c.cleanerId === id).length;
+  $("team").innerHTML = team.map((m) => `<div class="row"><div class="t">${esc(m.name)}<small>${count(m.id)} Reinigungen zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
+  renderPlan();
+}
+$("team-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const b = e.submitter || $("team-form").querySelector("button"); b.disabled = true;
+  try { await api("?action=team_add", { method: "POST", body: JSON.stringify({ name: $("tm-name").value, phone: $("tm-phone").value }) }); $("tm-name").value = ""; $("tm-phone").value = ""; alertMsg(""); await loadTeam(); }
+  catch (err) { alertMsg(err.message); } finally { b.disabled = false; }
+});
+$("team").addEventListener("click", (e) => { const b = e.target.closest("[data-cal]"); if (b) showMember(Number(b.dataset.cal)); });
+function showMember(id) {
+  const m = team.find((x) => x.id === id); if (!m) return;
+  const webcal = m.ics.replace(/^https:/, "webcal:");
+  const text = `Hallo ${m.name}, hier ist dein Reinigungskalender für die KoDi-Ferienwohnungen. Einmal abonnieren, dann siehst du deine Einsätze immer aktuell im Handy-Kalender:\n${m.ics}`;
+  const ph = String(m.phone || "").replace(/[^\d+]/g, "").replace(/^00/, "+").replace(/^0/, "+49").replace(/^\+/, "");
+  $("dlg-body").innerHTML = `<h2>${esc(m.name)}</h2><p class="sub">Persönlicher Kalender mit allen Reinigungen, die ${esc(m.name)} zugeteilt sind. Er aktualisiert sich von selbst.</p>
+    <div class="dlg-act"><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(text)}">Per WhatsApp schicken</a><button type="button" class="btn" id="cal-copy">Link kopieren</button></div>
+    <p class="msg" id="cal-msg"></p>
+    <h3>So abonniert ${esc(m.name)} den Kalender</h3>
+    <p class="sub"><b>Android / Google Kalender:</b> Am Computer oder im Handy-Browser calendar.google.com öffnen, links bei „Weitere Kalender“ auf + tippen, „Per URL“ wählen und den Link einfügen. Danach erscheint er auch in der Kalender-App auf dem Handy (in den Einstellungen der App ggf. „Synchronisieren“ einschalten).</p>
+    <p class="sub"><b>iPhone:</b> <a href="${esc(webcal)}">Diesen Link auf dem iPhone antippen</a> und „Abonnieren“ wählen.</p>
+    <div class="danger"><button type="button" class="btn" id="tm-del">${esc(m.name)} entfernen</button><p class="msg" id="tm-msg"></p></div>`;
+  $("dlg").showModal();
+  $("cal-copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(m.ics); $("cal-msg").textContent = "Link kopiert."; } catch { $("cal-msg").textContent = m.ics; } });
+  const del = $("tm-del"); let armed = false;
+  del.addEventListener("click", async () => {
+    if (!armed) { armed = true; del.textContent = "Wirklich entfernen? Nochmal tippen"; $("tm-msg").textContent = "Ihre Zuteilungen werden aufgehoben und der Kalender-Link funktioniert nicht mehr."; return; }
+    del.disabled = true;
+    try { await api("?action=team_remove", { method: "POST", body: JSON.stringify({ id }) }); (data.cleaning ?? []).forEach((c) => { if (c.cleanerId === id) c.cleanerId = null; }); $("dlg").close(); await loadTeam(); }
+    catch (err) { $("tm-msg").textContent = err.message; del.disabled = false; }
+  });
 }
 
 // ---------- Nachrichten ----------

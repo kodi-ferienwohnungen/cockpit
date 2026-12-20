@@ -1,0 +1,52 @@
+// Persönlicher Kalender (iCal-Abo) für eine Reinigungskraft: ?t=<token aus Tabelle cleaners>.
+// Enthält nur die ihr zugeteilten Reinigungen, ohne Gästenamen.
+import { smoobu } from "./smoobu.ts";
+import { admin } from "./lib.ts";
+
+const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
+const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+
+// Ortszeit Europe/Berlin -> UTC im iCal-Format
+function utc(date: string, time: string) {
+  const [h, m] = (time || "11:00").split(":").map(Number);
+  const guess = new Date(`${date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`);
+  const berlin = new Date(guess.toLocaleString("en-US", { timeZone: "Europe/Berlin" }));
+  const asUtc = new Date(guess.toLocaleString("en-US", { timeZone: "UTC" }));
+  const real = new Date(guess.getTime() - (berlin.getTime() - asUtc.getTime()));
+  return real.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+Deno.serve(async (req) => {
+  const t = new URL(req.url).searchParams.get("t") ?? "";
+  if (!/^[0-9a-f]{20,}$/.test(t)) return new Response("not found", { status: 404 });
+  const { data: c } = await admin.from("cleaners").select("id,name,active").eq("token", t).maybeSingle();
+  if (!c || !c.active) return new Response("not found", { status: 404 });
+  const { data: asg } = await admin.from("cleaning_assignments").select("booking_id,note").eq("cleaner_id", c.id);
+  const mine = new Map((asg ?? []).map((a) => [Number(a.booking_id), a.note ?? ""]));
+
+  const bookings: Record<string, any>[] = [];
+  for (let page = 1; page < 10; page++) {
+    const r = await smoobu("GET", "/api/reservations", { departureFrom: day(-14), arrivalTo: day(120), pageSize: "100", page: String(page) });
+    bookings.push(...(r?.bookings ?? []));
+    if (page >= (r?.page_count ?? 1)) break;
+  }
+  const real = bookings.filter((b) => !b["is-blocked-booking"] && b.type !== "cancellation");
+  const now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const ev = real.filter((b) => mine.has(Number(b.id))).map((b) => {
+    const next = real.filter((n) => n.apartment?.id === b.apartment?.id && n.arrival >= b.departure && n.id !== b.id).sort((x, y) => x.arrival.localeCompare(y.arrival))[0];
+    const same = next?.arrival === b.departure;
+    const start = b["check-out"] || "11:00", end = same ? (next["check-in"] || "15:00") : "15:00";
+    const guests = next ? (next.adults ?? 0) + (next.children ?? 0) : null;
+    const desc = [
+      `Abreise bis ${start}`,
+      next ? (same ? `Neue Gäste heute ab ${next["check-in"] || "15:00"}` : `Nächste Anreise ${next.arrival.split("-").reverse().join(".")}`) + ` (${guests} Personen)` : "Danach keine Buchung",
+      mine.get(Number(b.id)) || "",
+    ].filter(Boolean).join("\n");
+    return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, end)}`,
+      `SUMMARY:${esc(`${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`, "END:VEVENT"].join("\r\n");
+  });
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//KoDi Cockpit//Reinigung//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    `X-WR-CALNAME:${esc(`KoDi Reinigung (${c.name})`)}`, "X-WR-TIMEZONE:Europe/Berlin", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H", ...ev, "END:VCALENDAR"].join("\r\n");
+  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store" } });
+});

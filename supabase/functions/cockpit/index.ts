@@ -51,6 +51,14 @@ function cleaningPlan(bookings: B[]) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// Zuteilung der Reinigungskräfte an die Reinigungen hängen
+async function withAssignments(plan: ReturnType<typeof cleaningPlan>) {
+  const ids = plan.map((c) => c.id);
+  const { data } = ids.length ? await admin.from("cleaning_assignments").select("booking_id,cleaner_id,note").in("booking_id", ids) : { data: [] };
+  const m = new Map((data ?? []).map((a) => [Number(a.booking_id), a]));
+  return plan.map((c) => ({ ...c, cleanerId: m.get(Number(c.id))?.cleaner_id ?? null, cleanNote: m.get(Number(c.id))?.note ?? "" }));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
@@ -96,9 +104,38 @@ Deno.serve(async (req) => {
         accept ? `Neue Zeit ${t} ist in Smoobu eingetragen. Bitte dem Gast antworten.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}. Bitte dem Gast antworten.`, "./#posteingang");
       return json({ ok: true });
     }
+    // Team der Putzfirma: Reinigungskräfte verwalten und zuteilen (Putzfirma und Inhaber)
+    if (action.startsWith("team") || action === "assign") {
+      if (role !== "cleaning" && role !== "owner") return json({ error: "Kein Zugriff" }, 403);
+      const base = `${Deno.env.get("SUPABASE_URL")}/functions/v1/cleaning-ics?t=`;
+      if (action === "team") {
+        const { data } = await admin.from("cleaners").select("id,name,phone,token").eq("active", true).order("name");
+        return json({ cleaners: (data ?? []).map((c) => ({ id: c.id, name: c.name, phone: c.phone, ics: base + c.token })) });
+      }
+      const body = await req.json().catch(() => ({}));
+      if (action === "team_add" && req.method === "POST") {
+        const name = String(body.name ?? "").trim().slice(0, 60);
+        if (!name) return json({ error: "Bitte einen Namen eingeben" }, 400);
+        const { error } = await admin.from("cleaners").insert({ name, phone: String(body.phone ?? "").trim().slice(0, 40) || null });
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+      if (action === "team_remove" && req.method === "POST") {
+        await admin.from("cleaners").update({ active: false }).eq("id", Number(body.id));
+        await admin.from("cleaning_assignments").update({ cleaner_id: null }).eq("cleaner_id", Number(body.id));
+        return json({ ok: true });
+      }
+      if (action === "assign" && req.method === "POST") {
+        const bid = Number(body.booking_id);
+        if (!bid) return json({ error: "booking_id fehlt" }, 400);
+        await admin.from("cleaning_assignments").upsert({ booking_id: bid, cleaner_id: body.cleaner_id ? Number(body.cleaner_id) : null, note: body.note ?? null, updated_at: new Date().toISOString() });
+        return json({ ok: true });
+      }
+      return json({ error: "Unbekannte Aktion" }, 400);
+    }
     if (role === "cleaning") {
       const bookings = await allBookings(day(-1), day(60));
-      return json({ role, cleaning: cleaningPlan(bookings) });
+      return json({ role, cleaning: await withAssignments(cleaningPlan(bookings)) });
     }
     if (role !== "owner") return json({ error: "Kein Zugriff" }, 403);
 
@@ -108,7 +145,7 @@ Deno.serve(async (req) => {
         allBookings(day(-14), day(190)),
         smoobu("GET", "/api/threads", { page_size: "30" }),
       ]);
-      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, cleaning: cleaningPlan(bookings) });
+      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, cleaning: await withAssignments(cleaningPlan(bookings)) });
     }
     if (action === "messages") {
       const id = url.searchParams.get("booking");
