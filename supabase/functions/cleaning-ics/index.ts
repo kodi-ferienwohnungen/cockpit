@@ -10,7 +10,7 @@ const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace
 
 // Ortszeit Europe/Berlin -> UTC im iCal-Format
 function utc(date: string, time: string) {
-  const [h, m] = (time || "11:00").split(":").map(Number);
+  const [h, m] = (time || "10:00").split(":").map(Number);
   const guess = new Date(`${date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`);
   const berlin = new Date(guess.toLocaleString("en-US", { timeZone: "Europe/Berlin" }));
   const asUtc = new Date(guess.toLocaleString("en-US", { timeZone: "UTC" }));
@@ -37,11 +37,11 @@ Deno.serve(async (req) => {
   const ev = real.filter((b) => mine.has(Number(b.id))).map((b) => {
     const next = real.filter((n) => n.apartment?.id === b.apartment?.id && n.arrival >= b.departure && n.id !== b.id).sort((x, y) => x.arrival.localeCompare(y.arrival))[0];
     const same = next?.arrival === b.departure;
-    const start = b["check-out"] || "11:00", end = same ? (next["check-in"] || "15:00") : "15:00";
+    const start = b["check-out"] || "10:00", end = same ? (next["check-in"] || "16:00") : "16:00";
     const guests = next ? (next.adults ?? 0) + (next.children ?? 0) : null;
     const desc = [
       `Abreise bis ${start}`,
-      next ? (same ? `Neue Gäste heute ab ${next["check-in"] || "15:00"}` : `Nächste Anreise ${next.arrival.split("-").reverse().join(".")}`) + ` (${guests} Personen)` : "Danach keine Buchung",
+      next ? (same ? `Neue Gäste heute ab ${next["check-in"] || "16:00"}` : `Nächste Anreise ${next.arrival.split("-").reverse().join(".")}`) + ` (${guests} Personen)` : "Danach keine Buchung",
       mine.get(Number(b.id)) || "",
     ].filter(Boolean).join("\n");
     return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, end)}`,

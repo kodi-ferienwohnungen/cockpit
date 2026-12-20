@@ -374,7 +374,7 @@ const deD = (d) => d ? String(d).slice(0, 10).split("-").reverse().join(".") : "
 function fillTpl(text, b) {
   if (!b) return text;
   const name = String(b["guest-name"] ?? "").trim(), first = String(b.firstname ?? "").trim() || name.split(/\s+/)[0] || "";
-  const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "15:00", Checkout: b["check-out"] || "11:00" };
+  const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "16:00", Checkout: b["check-out"] || "10:00" };
   return String(text).replace(/\{(Vorname|Name|Wohnung|Anreise|Abreise|Nächte|Personen|Checkin|Checkout)\}/g, (_, k) => v[k] ?? "");
 }
 function whenTxt(t) {
@@ -394,9 +394,57 @@ async function loadTpl() {
 function renderTpl() {
   const T = tplData.templates, name = (id) => T.find((t) => t.id === id)?.name ?? "Gelöschte Vorlage";
   $("tpl-note").hidden = T.some((t) => t.active);
+  renderAr();
   $("tpls").innerHTML = T.map((t) => `<button type="button" class="row tpl" data-tpl="${t.id}"><div class="t">${esc(t.name)}<small>${esc(whenTxt(t))} · ${esc(aptsTxt(t))}${t.channels?.length ? " · " + esc(chTxt(t)) : ""}</small></div><span class="tag ${t.active ? "on" : "off"}">${t.active ? "Aktiv" : "Aus"}</span></button>`).join("") || '<p class="empty">Noch keine Vorlagen.</p>';
   $("tpl-plan").innerHTML = tplData.planned.map((p) => `<div class="row"><div class="t">${esc(name(p.tpl))}<small>${esc(dt(p.due))} · ${esc(p.guest ?? "")} · ${esc(short(p.apartment))}</small></div></div>`).join("") || '<p class="empty">Nichts geplant. Es werden nur eingeschaltete Vorlagen verschickt.</p>';
   $("tpl-hist").innerHTML = tplData.history.map((h) => `<div class="row"><div class="t">${esc(name(h.template_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)}${h.apartment ? " · " + esc(short(h.apartment)) : ""}</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") || '<p class="empty">Noch nichts gesendet.</p>';
+}
+function renderAr() {
+  const R = tplData.replies ?? [], name = (id) => R.find((r) => r.id === id)?.name ?? "Gelöschte Antwort";
+  $("ars").innerHTML = R.map((r) => `<button type="button" class="row tpl" data-ar="${r.id}"><div class="t">${esc(r.name)}<small>${esc(r.description)}</small></div><span class="tag ${r.active ? "on" : "off"}">${r.active ? "Aktiv" : "Aus"}</span></button>`).join("") || '<p class="empty">Noch keine automatischen Antworten.</p>';
+  const H = tplData.arHist ?? [];
+  $("ar-hist").innerHTML = H.length ? `<h3 style="margin:16px 0 4px">Zuletzt automatisch beantwortet</h3>` + H.map((h) => `<div class="row"><div class="t">${esc(name(h.reply_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)} · „${esc(String(h.guest_message ?? "").slice(0, 80))}“</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") : "";
+}
+$("ars").addEventListener("click", (e) => { const b = e.target.closest("[data-ar]"); if (b) showAr(tplData.replies.find((r) => r.id === Number(b.dataset.ar))); });
+$("ar-new").addEventListener("click", () => showAr({ id: null, name: "", description: "Der Gast fragt nach …", bodies: { default: "Hallo {Vorname},\n\n" }, active: false }));
+function showAr(r) {
+  if (!r) return;
+  const flats = [...(data?.apartments ?? [])].sort((a, b) => (Number(String(a.name).match(/(\d+)\s*$/)?.[1]) || 9) - (Number(String(b.name).match(/(\d+)\s*$/)?.[1]) || 9));
+  $("dlg-body").innerHTML = `<h2>${r.id ? "Automatische Antwort" : "Neue automatische Antwort"}</h2><p class="sub">Die KI prüft jede neue Gastnachricht. Passt sie eindeutig zur Beschreibung, geht deine Antwort sofort raus.</p>
+    <form class="pf" id="ar-form">
+      <label>Name<input type="text" id="a-name" value="${esc(r.name)}" maxlength="80" required></label>
+      <label>Wann antworten? (Beschreibung für die KI)<input type="text" id="a-desc" value="${esc(r.description)}" maxlength="500" required></label>
+      <label>Antwort für alle Wohnungen<textarea id="a-def" rows="7">${esc(r.bodies?.default ?? "")}</textarea></label>
+      <details${flats.some((f) => r.bodies?.[f.id]) ? " open" : ""}><summary class="sub" style="cursor:pointer">Eigene Antwort je Wohnung (z. B. anderes WLAN-Passwort)</summary>
+        ${flats.map((f) => `<label>${esc(short(f.name))} (leer = Antwort für alle)<textarea data-apt="${f.id}" rows="6">${esc(r.bodies?.[f.id] ?? "")}</textarea></label>`).join("")}</details>
+      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}</div>
+      <label class="chkl act"><input type="checkbox" id="a-active"${r.active ? " checked" : ""}> Aktiv: automatisch antworten</label>
+      <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
+      ${r.id ? '<div class="danger"><button type="button" class="btn" id="a-del">Antwort löschen</button></div>' : ""}
+      <p class="msg" id="a-msg"></p>
+    </form>`;
+  $("dlg").classList.add("wide");
+  let last = $("a-def");
+  $("ar-form").addEventListener("focusin", (e) => { if (e.target.tagName === "TEXTAREA") last = e.target; });
+  $("dlg-body").querySelector(".chips").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-ph]"); if (!c) return;
+    const s = last.selectionStart ?? last.value.length; last.setRangeText(`{${c.dataset.ph}}`, s, last.selectionEnd ?? s, "end"); last.focus();
+  });
+  $("ar-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const b = e.submitter; b.disabled = true; $("a-msg").textContent = "Speichere …";
+    const bodies = { default: $("a-def").value }; document.querySelectorAll("[data-apt]").forEach((t) => { bodies[t.dataset.apt] = t.value; });
+    try { await api("?action=ar_save", { method: "POST", body: JSON.stringify({ id: r.id, name: $("a-name").value, description: $("a-desc").value, bodies, active: $("a-active").checked }) }); $("dlg").close(); await loadTpl(); }
+    catch (err) { $("a-msg").textContent = err.message; b.disabled = false; }
+  });
+  const del = $("a-del"); let armed = false;
+  if (del) del.addEventListener("click", async () => {
+    if (!armed) { armed = true; del.textContent = "Wirklich löschen? Nochmal tippen"; return; }
+    del.disabled = true;
+    try { await api("?action=ar_delete", { method: "POST", body: JSON.stringify({ id: r.id }) }); $("dlg").close(); await loadTpl(); }
+    catch (err) { $("a-msg").textContent = err.message; del.disabled = false; }
+  });
+  $("dlg").showModal();
 }
 $("tpls").addEventListener("click", (e) => { const b = e.target.closest("[data-tpl]"); if (b) showTpl(tplData.templates.find((t) => t.id === Number(b.dataset.tpl))); });
 $("tpl-new").addEventListener("click", () => showTpl({ id: null, name: "", trigger: "arrival", day_offset: -1, send_hour: 18, apartments: null, channels: null, body: "Hallo {Vorname},\n\n", active: false }));

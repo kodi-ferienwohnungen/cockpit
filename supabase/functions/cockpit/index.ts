@@ -42,9 +42,9 @@ function cleaningPlan(bookings: B[]) {
         apartment: b.apartment?.name,
         apartmentId: b.apartment?.id,
         date: b.departure,
-        checkout: b["check-out"] || "11:00",
+        checkout: b["check-out"] || "10:00",
         nextArrival: next?.arrival ?? null,
-        nextCheckin: next ? next["check-in"] || "15:00" : null,
+        nextCheckin: next ? next["check-in"] || "16:00" : null,
         sameDay: next?.arrival === b.departure,
         nextGuests: next ? (next.adults ?? 0) + (next.children ?? 0) : null,
       };
@@ -167,7 +167,7 @@ Deno.serve(async (req) => {
       const r = await claudeJson<{ reply: string }>(
         "Du bist der freundliche Gastgeber der Ferienwohnungen 'Wohlfühl Oase' in Goslar (Harz). Schreibe eine kurze, herzliche Antwort auf die letzte Gastnachricht, in der Sprache des Gastes, per Du oder Sie wie der Gast. " +
           "Erfinde keine Fakten (Codes, Preise, Adressen, Zusagen zu Zeiten). Wenn eine Info fehlt, schreibe, dass du dich kümmerst und dich meldest. Keine Signatur mit Namen.",
-        `Buchung: ${b?.apartment?.name ?? ""}, ${b?.arrival} bis ${b?.departure}, ${(b?.adults ?? 0) + (b?.children ?? 0)} Personen, Check-in ${b?.["check-in"] || "15:00"}, Check-out ${b?.["check-out"] || "11:00"}.\n\nVerlauf:\n${conv}`,
+        `Buchung: ${b?.apartment?.name ?? ""}, ${b?.arrival} bis ${b?.departure}, ${(b?.adults ?? 0) + (b?.children ?? 0)} Personen, Check-in ${b?.["check-in"] || "16:00"}, Check-out ${b?.["check-out"] || "10:00"}.\n\nVerlauf:\n${conv}`,
         { type: "object", properties: { reply: { type: "string" } }, required: ["reply"], additionalProperties: false },
         "medium",
       );
@@ -254,7 +254,12 @@ Deno.serve(async (req) => {
       const history = (sent ?? []).map((x) => ({ ...x, guest: byId.get(Number(x.booking_id))?.["guest-name"] ?? null, apartment: byId.get(Number(x.booking_id))?.apartment?.name ?? null }));
       // Beispielbuchung für die Vorschau: nächste echte Anreise
       const sample = bookings.filter((b) => !b["is-blocked-booking"] && b.type !== "cancellation" && b.arrival >= day(0)).sort((a, b) => a.arrival.localeCompare(b.arrival))[0] ?? null;
-      return json({ templates: tpls ?? [], planned, history, sample });
+      const [{ data: replies }, { data: arLog }] = await Promise.all([
+        admin.from("auto_replies").select("*").order("id"),
+        admin.from("auto_reply_log").select("reply_id,booking_id,guest_message,ok,error,sent_at").order("sent_at", { ascending: false }).limit(20),
+      ]);
+      const arHist = (arLog ?? []).map((x) => ({ ...x, guest: byId.get(Number(x.booking_id))?.["guest-name"] ?? null, apartment: byId.get(Number(x.booking_id))?.apartment?.name ?? null }));
+      return json({ templates: tpls ?? [], planned, history, sample, replies: replies ?? [], arHist });
     }
     if (action === "tpl_save" && req.method === "POST") {
       const t = await req.json();
@@ -279,6 +284,24 @@ Deno.serve(async (req) => {
     if (action === "tpl_delete" && req.method === "POST") {
       const { id } = await req.json();
       await admin.from("msg_templates").delete().eq("id", Number(id));
+      return json({ ok: true });
+    }
+    // Automatische Antworten auf Gästefragen (z. B. WLAN)
+    if (action === "ar_save" && req.method === "POST") {
+      const t = await req.json();
+      if (!String(t.name ?? "").trim() || !String(t.description ?? "").trim()) return json({ error: "Name und Beschreibung sind nötig" }, 400);
+      const bodies: Record<string, string> = {};
+      for (const [k, v] of Object.entries(t.bodies ?? {})) if (/^(default|\d+)$/.test(k) && String(v).trim()) bodies[k] = String(v).slice(0, 4000);
+      if (t.active && !Object.keys(bodies).length) return json({ error: "Bitte zuerst einen Antworttext eintragen" }, 400);
+      const row = { name: String(t.name).trim().slice(0, 80), description: String(t.description).trim().slice(0, 500), bodies, active: !!t.active, updated_at: new Date().toISOString() };
+      const id = Number(t.id) || null;
+      const { error } = id ? await admin.from("auto_replies").update(row).eq("id", id) : await admin.from("auto_replies").insert(row);
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true });
+    }
+    if (action === "ar_delete" && req.method === "POST") {
+      const { id } = await req.json();
+      await admin.from("auto_replies").delete().eq("id", Number(id));
       return json({ ok: true });
     }
     return json({ error: "Unbekannte Aktion" }, 400);

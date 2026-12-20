@@ -2,12 +2,13 @@
 // Aufruf nur mit ?token=<webhook_token aus app_config>.
 import { smoobu } from "./smoobu.ts";
 import { admin, config, notify, claudeJson } from "./lib.ts";
+import { fill } from "./auto.ts";
 
 const fmt = (d: string) => { const [y, m, t] = d.split("-"); return `${t}.${m}.`; };
 const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
 const daysUntil = (d: string) => Math.round((new Date(d + "T12:00:00Z").getTime() - Date.now()) / 864e5);
 
-type Req = { is_time_request: boolean; time_type: "checkin" | "checkout" | "none"; requested_time: string; summary: string };
+type Req = { is_time_request: boolean; time_type: "checkin" | "checkout" | "none"; requested_time: string; summary: string; topic: string; topic_sure: boolean };
 
 async function handleReservation(action: string, b: Record<string, any>) {
   if (!b || b["is-blocked-booking"]) return;
@@ -25,6 +26,26 @@ async function handleReservation(action: string, b: Record<string, any>) {
     `${fmt(b.arrival)} bis ${fmt(b.departure)}, ${guests} Personen${kind === "cancel" ? ". Reinigung entfällt ggf." : ""}`);
 }
 
+// Automatische Antwort senden: pro Buchung und Thema nur einmal, sonst nur Hinweis an den Inhaber
+async function autoReply(replies: Record<string, any>[], id: number, b: Record<string, any>, bookingId: number, msgId: number, text: string) {
+  const rep = replies.find((x) => Number(x.id) === id);
+  if (!rep || !b || b.departure < new Date().toISOString().slice(0, 10)) return;
+  const body = String(rep.bodies?.[String(b.apartment?.id)] || rep.bodies?.default || "").trim();
+  if (!body) return;
+  const { data: before } = await admin.from("auto_reply_log").select("id").eq("reply_id", id).eq("booking_id", bookingId).eq("ok", true).maybeSingle();
+  if (before) {
+    await notify(["owner"], `Gast fragt nochmal: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)}) hat die automatische Antwort schon bekommen. Bitte selbst antworten.`, "./#posteingang");
+    return;
+  }
+  try {
+    await smoobu("POST", `/api/reservations/${bookingId}/messages/send-message-to-guest`, undefined, { messageBody: fill(body, b) });
+    await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500) });
+    await notify(["owner"], `Automatisch beantwortet: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)})`, "./#vorlagen");
+  } catch (e) {
+    await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500), ok: false, error: String((e as Error).message).slice(0, 300) });
+  }
+}
+
 async function handleMessage(d: Record<string, any>) {
   if (d.sender && d.sender !== "guest") return;
   const bookingId = d.booking?.id, msgId = d.id;
@@ -39,11 +60,15 @@ async function handleMessage(d: Record<string, any>) {
   if (!m?.message) return;
   await notify(["owner"], `Neue Nachricht: ${b?.["guest-name"] ?? "Gast"}`, String(m.message).slice(0, 140), "./#posteingang");
 
+  // Aktive automatische Antworten (z. B. WLAN) als Themen für die KI
+  const { data: replies } = await admin.from("auto_replies").select("id,name,description,bodies").eq("active", true);
+  const topics = (replies ?? []).map((x) => ({ id: String(x.id), text: x.description }));
   const r = await claudeJson<Req>(
     "Du prüfst Nachrichten von Ferienwohnungsgästen. Erkenne, ob der Gast eine andere Check-in-Zeit (früher oder später anreisen) oder Check-out-Zeit (früher oder später abreisen) wünscht oder danach fragt. " +
       "Gib requested_time im Format HH:MM an (24 Stunden), oder einen leeren String, wenn keine Uhrzeit genannt ist. " +
-      "summary: ein kurzer deutscher Satz für die Reinigungsfirma, ohne Namen, Telefonnummern oder E-Mail-Adressen, z. B. 'Gast fragt, ob Check-in schon um 14:00 möglich ist.'",
-    `Standard: Check-in ${b?.["check-in"] || "15:00"}, Check-out ${b?.["check-out"] || "11:00"}.\nNachricht des Gastes:\n${m.message}`,
+      "summary: ein kurzer deutscher Satz für die Reinigungsfirma, ohne Namen, Telefonnummern oder E-Mail-Adressen, z. B. 'Gast fragt, ob Check-in schon um 14:00 möglich ist.' " +
+      "topic: die id des Themas aus der Themenliste, nach dem der Gast konkret fragt, sonst 'none'. topic_sure nur true, wenn die Nachricht eindeutig eine Frage zu genau diesem Thema ist.",
+    `Standard: Check-in ${b?.["check-in"] || "16:00"}, Check-out ${b?.["check-out"] || "10:00"}.\nThemen: ${JSON.stringify(topics)}\nNachricht des Gastes:\n${m.message}`,
     {
       type: "object",
       properties: {
@@ -51,11 +76,14 @@ async function handleMessage(d: Record<string, any>) {
         time_type: { type: "string", enum: ["checkin", "checkout", "none"] },
         requested_time: { type: "string" },
         summary: { type: "string" },
+        topic: { type: "string", enum: [...topics.map((t) => t.id), "none"] },
+        topic_sure: { type: "boolean" },
       },
-      required: ["is_time_request", "time_type", "requested_time", "summary"],
+      required: ["is_time_request", "time_type", "requested_time", "summary", "topic", "topic_sure"],
       additionalProperties: false,
     },
   );
+  if (r && r.topic !== "none" && r.topic_sure) await autoReply(replies ?? [], Number(r.topic), b, bookingId, msgId, String(m.message));
   if (!r?.is_time_request || r.time_type === "none") return;
   await admin.from("events").insert({
     kind: "time_request", booking_id: bookingId, apartment: short(b?.apartment?.name), arrival: b?.arrival, departure: b?.departure,

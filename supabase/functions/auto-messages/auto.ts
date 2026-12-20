@@ -43,7 +43,7 @@ export function fill(text: string, b: B) {
   const v: Record<string, string> = {
     Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: de(b.arrival), Abreise: de(b.departure),
     "Nächte": String(nights || ""), Personen: String((b.adults ?? 0) + (b.children ?? 0)),
-    Checkin: b["check-in"] || "15:00", Checkout: b["check-out"] || "11:00",
+    Checkin: b["check-in"] || "16:00", Checkout: b["check-out"] || "10:00",
   };
   return text.replace(/\{(Vorname|Name|Wohnung|Anreise|Abreise|Nächte|Personen|Checkin|Checkout)\}/g, (_, k) => v[k] ?? "");
 }
