@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1b2230">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KoDi">
+<title>KoDi Cockpit</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <h1>Ko<b style="color:var(--acc)">Di</b> Cockpit</h1>
+  <p>Melde dich mit deiner E-Mail an. Du bekommst einen Link, mit dem du direkt drin bist. Du bleibst danach angemeldet.</p>
+  <form id="login-form">
+    <label for="email">E-Mail</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <button class="btn pri" type="submit">Anmelde-Link schicken</button>
+  </form>
+  <p id="login-msg" class="msg"></p>
+</div>
+
+<div class="app" id="app" hidden>
+<nav aria-label="Hauptmenü">
+  <div class="logo">Ko<b>Di</b></div>
+  <a href="#heute" data-v="heute" class="owner">Heute</a>
+  <a href="#kalender" data-v="kalender" class="owner">Belegung</a>
+  <a href="#posteingang" data-v="posteingang" class="owner">Posteingang <span class="n" id="unread"></span></a>
+  <a href="#reinigung" data-v="reinigung">Reinigung</a>
+  <a href="#umsatz" data-v="umsatz" class="owner">Umsatz</a>
+  <button type="button" class="out" id="logout">Abmelden</button>
+  <div class="foot">Live aus Smoobu. Airbnb und Booking.com laufen weiter über Smoobu.</div>
+</nav>
+<main>
+  <p class="load" id="loading">Lade Daten aus Smoobu …</p>
+  <p class="err" id="error" hidden></p>
+
+  <section class="view" id="v-heute">
+    <div class="top"><div><h1 id="hello">Heute</h1><p id="today-sub"></p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card"><h2>An- und Abreisen heute</h2><div id="moves"></div></div>
+      <div class="card"><h2>Nächste Anreisen</h2><div id="next"></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-kalender">
+    <div class="top">
+      <div><h1>Belegung</h1><p>14 Tage, alle Wohnungen auf einen Blick</p></div>
+      <div class="tools"><button class="btn" id="prev" type="button">Zurück</button><button class="btn" id="now" type="button">Heute</button><button class="btn" id="next-wk" type="button">Weiter</button></div>
+    </div>
+    <div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Direkt / andere</span><span><i class="dot blk"></i>Gesperrt</span></div>
+    <div class="cal"><table id="cal"></table></div>
+  </section>
+
+  <section class="view" id="v-posteingang">
+    <div class="top"><div><h1>Posteingang</h1><p>Gästenachrichten aus allen Portalen</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="inbox">
+      <div class="threads" id="threads"></div>
+      <div class="conv" id="conv"><p class="empty" style="padding:18px">Wähle links eine Unterhaltung.</p></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-reinigung">
+    <div class="top"><div><h1>Reinigungsplan</h1><p>Alle Abreisen der nächsten Wochen mit der jeweils nächsten Anreise</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="card plan"><div id="plan"></div></div>
+  </section>
+
+  <section class="view" id="v-umsatz">
+    <div class="top"><div><h1 id="rev-title">Umsatz</h1><p>Buchungen mit Abreise in diesem Monat, nach Wohnung und Kanal</p></div></div>
+    <div class="kpis" id="rev-kpis"></div>
+    <div class="card"><h2>Umsatz je Wohnung</h2><div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Direkt / andere</span></div><div class="bars" id="rev"></div></div>
+  </section>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
