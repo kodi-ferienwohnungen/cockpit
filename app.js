@@ -395,6 +395,13 @@ $("prev").addEventListener("click", () => calBox().scrollBy({ left: -7 * colW(),
 $("next-wk").addEventListener("click", () => calBox().scrollBy({ left: 7 * colW(), behavior: "smooth" }));
 $("now").addEventListener("click", () => calBox().scrollTo({ left: colX(-2), behavior: "smooth" }));
 
+// Uhrzeiten für die Reinigung: 7:00 bis 20:00 im Viertelstundentakt (Auswahlliste statt Uhrzeitfeld, iPhone setzt sonst die aktuelle Zeit)
+function timeOpts(sel) {
+  let o = `<option value="">–:–</option>`;
+  for (let m = 7 * 60; m <= 20 * 60; m += 15) { const t = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; o += `<option${t === sel ? " selected" : ""}>${t}</option>`; }
+  if (sel && !o.includes(`>${sel}<`)) o += `<option selected>${esc(sel)}</option>`;
+  return o;
+}
 function renderPlan() {
   const p = data.cleaning ?? [], f = $("plan-filter").value;
   const opts = (sel) => `<option value="">Nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}"${m.id === sel ? " selected" : ""}>${esc(m.name)}</option>`).join("");
@@ -403,7 +410,7 @@ function renderPlan() {
     const head = c.date !== last ? `<h3 style="margin:18px 0 4px">${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</h3>` : "";
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
-    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <input type="time" step="900" data-id="${esc(c.id)}" value="${esc(c.cleanStart || "")}" aria-label="Uhrzeit Reinigung"></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
+    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(c.cleanStart)}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
     return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   renderPlanCal();
@@ -456,10 +463,10 @@ $("plan-cal").addEventListener("click", (e) => {
   row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
 });
 $("plan").addEventListener("change", async (e) => {
-  const s = e.target.closest("select.who, .when input"); if (!s) return;
+  const s = e.target.closest("select.who, select.at"); if (!s) return;
   const c = data.cleaning.find((x) => String(x.id) === s.dataset.id); if (!c) return;
   const before = [c.cleanerId ?? null, c.cleanStart ?? null];
-  if (s.tagName === "SELECT") { c.cleanerId = s.value ? Number(s.value) : null; s.classList.toggle("none", !s.value); }
+  if (s.classList.contains("who")) { c.cleanerId = s.value ? Number(s.value) : null; s.classList.toggle("none", !s.value); }
   else c.cleanStart = s.value || null;
   s.disabled = true;
   try { await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId ?? null, start_time: c.cleanStart ?? null, note: c.cleanNote ?? null }) }); }
@@ -738,6 +745,19 @@ $("push").addEventListener("click", async () => {
     setTimeout(() => ($("push-card").hidden = true), 4000);
   } catch (err) { $("push-msg").textContent = err.message; }
 });
+
+// ---------- Neue Version automatisch laden (wichtig für die App auf dem Home-Bildschirm) ----------
+const MY_V = (document.querySelector('script[src*="app.js"]')?.src.match(/v=(\d+)/) || [])[1];
+async function checkUpdate() {
+  try {
+    const t = await (await fetch("index.html?check=" + Date.now(), { cache: "no-store" })).text();
+    const v = (t.match(/app\.js\?v=(\d+)/) || [])[1];
+    if (v && MY_V && v !== MY_V && !document.querySelector("dialog[open]")) location.replace(location.pathname + "?v=" + v + location.hash);
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+setInterval(checkUpdate, 10 * 60 * 1000);
+checkUpdate();
 
 // ---------- Start ----------
 async function start(session) {
