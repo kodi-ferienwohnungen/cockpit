@@ -15,7 +15,7 @@ const fmtS = (s) => fmt(parse(s), { weekday: "short", day: "numeric", month: "nu
 const eur = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const short = (n) => String(n || "").split("/").pop().trim();
 const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
-const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
+const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 
 let data = null, role = null, off = -14, cur = null, rates = {}, team = [];

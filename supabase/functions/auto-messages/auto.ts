@@ -5,7 +5,7 @@ export type Tpl = {
   apartments: number[] | null; channels: string[] | null; subject: string | null; body: string; active: boolean; activated_at: string | null;
 };
 
-export const chanKey = (b: B) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
+export const chanKey = (b: B) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
 const de = (d?: string) => d ? d.slice(0, 10).split("-").reverse().join(".") : "";
 
