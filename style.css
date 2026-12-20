@@ -62,17 +62,18 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .th.on{background:light-dark(#fff2ec,#2a2220)}
 .th b{display:flex;align-items:center;gap:8px}.th small{display:block;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .th .new{width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:auto}
-.conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 160px);min-height:420px}
+.conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 130px);min-height:460px}
 .conv header{padding:16px 18px;border-bottom:1px solid var(--line)}
 .conv header small{color:var(--mute)}
 .msgs{flex:1;min-height:0;padding:18px;display:flex;flex-direction:column;gap:10px;overflow:auto}
 .m{max-width:80%;padding:10px 14px;border-radius:14px;background:light-dark(#f3ede5,#262b33)}
 .m.me{align-self:flex-end;background:var(--side);color:#fff}
 .m small{display:block;font-size:13px;opacity:.7;margin-top:4px}
-.ai{margin:0 18px 18px;border:2px solid var(--acc);border-radius:14px;padding:12px}
-.ai label{font-weight:600;font-size:14px;color:var(--acc);display:block;margin-bottom:6px}
-.ai textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);font-size:16px;resize:vertical}
-.ai .tools{margin-top:8px}
+.ai{margin:0 12px 12px;border:2px solid var(--acc);border-radius:14px;padding:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:end}
+.ai label{font-weight:600;font-size:13px;color:var(--acc);display:block;grid-column:1/-1}
+.ai textarea{width:100%;min-height:72px;max-height:40vh;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);font-size:16px;resize:vertical}
+.ai .tools{flex-direction:column}.ai .msg{grid-column:1/-1;padding:4px 0 0}.ai .msg:empty{display:none}
+@media(max-width:860px){.ai{grid-template-columns:minmax(0,1fr)}.ai .tools{flex-direction:row}}
 /* Umsatz */
 .bars{display:flex;flex-direction:column;gap:12px}
 .br{display:grid;grid-template-columns:110px minmax(0,1fr) 90px;gap:10px;align-items:center;font-size:15px}
