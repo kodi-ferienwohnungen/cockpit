@@ -409,8 +409,55 @@ function renderPlan() {
   // Abgehakte Reinigungen merken (nur auf diesem Gerät)
   let done = {}; try { done = JSON.parse(localStorage.getItem("kodi-clean") || "{}"); } catch {}
   document.querySelectorAll("#plan .chk").forEach((c) => { c.checked = !!done[c.id]; c.addEventListener("change", () => { done[c.id] = c.checked; try { localStorage.setItem("kodi-clean", JSON.stringify(done)); } catch {} }); });
+  renderPlanCal();
 }
 $("plan-filter").addEventListener("change", renderPlan);
+
+// ---------- Reinigungsplan als Monatskalender ----------
+let planMode = null, planMonth = null;
+try { planMode = localStorage.getItem("kodi-planmode"); } catch {}
+const aptKey = (n) => { const s = short(n).toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
+const flatLabel = (n) => short(n).replace(/\s*No\.?°?\s*\d+\s*$/i, "").replace(/^(la|le|les)\s+/i, "");
+const hm = (t) => String(t || "").replace(/:00$/, "");
+function renderPlanCal() {
+  const mode = planMode || (role === "cleaning" ? "kal" : "list");
+  document.querySelectorAll(".plan-mode .btn").forEach((b) => b.classList.toggle("pri", b.dataset.mode === mode));
+  $("plan-cal").hidden = mode !== "kal"; $("plan").hidden = mode === "kal";
+  if (mode !== "kal") return;
+  const f = $("plan-filter").value, p = (data.cleaning ?? []).filter((c) => f === "" || String(c.cleanerId ?? 0) === f);
+  if (!planMonth) planMonth = new Date(D0.getFullYear(), D0.getMonth(), 1);
+  const y = planMonth.getFullYear(), m = planMonth.getMonth(), first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nDays = new Date(y, m + 1, 0).getDate();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const byDay = {}; p.forEach((c) => (byDay[c.date] = byDay[c.date] || []).push(c));
+  const who = (id) => team.find((t) => t.id === id)?.name;
+  let cells = "";
+  for (let i = 0; i < lead; i++) cells += '<div class="pc-day out"></div>';
+  for (let d = 1; d <= nDays; d++) {
+    const dt = new Date(y, m, d), k = iso(dt), list = byDay[k] || [], past = dt < D0;
+    cells += `<div class="pc-day${k === iso(D0) ? " today" : ""}${past ? " past" : ""}"><span class="pc-n">${d}</span>${list.map((c) => {
+      const t = `${hm(c.cleanStart || c.checkout)}–${c.sameDay ? hm(c.nextCheckin) + " Uhr" : "offen"}`;
+      return `<button type="button" class="pc-chip ${aptKey(c.apartment)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}"><b>${esc(flatLabel(c.apartment))}${c.hint || c.nextHint ? " ⚠️" : ""}</b><small>${esc(t)}${c.nextGuests ? " · " + esc(c.nextGuests) + " P." : ""}</small>${who(c.cleanerId) ? `<small>${esc(who(c.cleanerId))}</small>` : ""}</button>`;
+    }).join("")}</div>`;
+  }
+  const n = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).length;
+  $("plan-cal").innerHTML = `<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
+    <div class="pc-legend"><span><i class="a1"></i>la forêt</span><span><i class="a2"></i>le soleil</span><span><i class="a3"></i>la barrèt</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
+    <div class="pc-grid">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((w) => `<div class="pc-wd">${w}</div>`).join("")}${cells}</div>
+    <p class="sub">Zeit: ab Abreise (oder eingetragener Uhrzeit) bis zur Anreise der neuen Gäste, „offen“ heißt keine Anreise am selben Tag. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste.</p>`;
+}
+document.querySelector(".plan-mode").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]"); if (!b) return;
+  planMode = b.dataset.mode; try { localStorage.setItem("kodi-planmode", planMode); } catch {}
+  renderPlanCal();
+});
+$("plan-cal").addEventListener("click", (e) => {
+  const pm = e.target.closest("[data-pm]");
+  if (pm) { planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
+  const ch = e.target.closest(".pc-chip"); if (!ch) return;
+  planMode = "list"; renderPlanCal();
+  const row = $("clean-" + ch.dataset.id)?.closest(".row"); if (!row) return;
+  row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
+});
 $("plan").addEventListener("change", async (e) => {
   const s = e.target.closest("select.who, .when input"); if (!s) return;
   const c = data.cleaning.find((x) => String(x.id) === s.dataset.id); if (!c) return;

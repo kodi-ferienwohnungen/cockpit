@@ -248,3 +248,24 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 /* Putzfirma: Kalender nur zum Ansehen */
 .is-cleaning #new-booking,.is-cleaning #selbar,.is-cleaning .cal-owner{display:none!important}
 body:not(.is-cleaning) .cal-clean{display:none}
+
+/* Reinigungsplan als Kalender */
+.plan-head{flex-wrap:wrap;gap:8px}
+.plan-mode{display:flex;gap:4px;margin-left:auto}.plan-mode .btn{padding:6px 12px}
+.pc-head{display:flex;align-items:center;gap:10px;margin:6px 0 10px}.pc-head b{font-size:18px;text-transform:capitalize}.pc-head .sub{flex:1;margin:0}
+.pc-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute);margin-bottom:8px}.pc-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.pc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.pc-wd{font-size:12px;font-weight:700;color:var(--mute);text-align:center;padding:2px 0}
+.pc-day{min-height:86px;border:1px solid var(--line);border-radius:8px;padding:4px;display:flex;flex-direction:column;gap:3px;background:var(--panel)}
+.pc-day.out{border:0;background:none}.pc-day.past{opacity:.5}.pc-day.today{border:2px solid var(--acc)}
+.pc-n{font-size:12px;font-weight:700;color:var(--mute)}
+.pc-chip{display:block;width:100%;text-align:left;border:0;border-left:4px solid;border-radius:5px;padding:3px 5px;font:inherit;font-size:12px;line-height:1.25;cursor:pointer;color:var(--ink)}
+.pc-chip b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pc-chip small{display:block;color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a1{background:#e3f2ec;border-color:#177a63}.pc-legend .a1{background:#177a63}
+.a2{background:#fdf3dc;border-color:#c99a1e}.pc-legend .a2{background:#c99a1e}
+.a3{background:#e8eefb;border-color:#3d64b8}.pc-legend .a3{background:#3d64b8}
+.a0{background:#f1eee8;border-color:#999}
+.pc-chip.same{box-shadow:inset 0 0 0 2px var(--warm)}.pc-legend .same{background:none;box-shadow:inset 0 0 0 2px var(--warm)}
+.row.flash{background:var(--acc-soft);transition:background .3s}
+@media(max-width:600px){.pc-grid{gap:2px}.pc-day{min-height:70px;padding:2px;border-radius:5px}.pc-chip{padding:2px 3px;border-left-width:3px}.pc-chip small{font-size:10px}.pc-chip b{font-size:11px}}
+@media(max-width:600px){.pc-chip b,.pc-chip small{white-space:normal;overflow:visible;word-break:break-word}.pc-chip b{font-size:10.5px}.pc-chip small{font-size:9.5px}.pc-head .sub{font-size:13px}}
