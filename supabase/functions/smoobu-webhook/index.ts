@@ -58,6 +58,8 @@ async function handleMessage(d: Record<string, any>) {
   ]);
   const m = (msgs?.messages ?? []).find((x: any) => x.id === msgId) ?? (msgs?.messages ?? []).filter((x: any) => x.type === 1).pop();
   if (!m?.message) return;
+  // Für die Antwort-Erinnerung nach 2 Stunden vormerken
+  await admin.from("reply_watch").insert({ message_id: msgId, booking_id: bookingId, guest: b?.["guest-name"] ?? null, apartment: short(b?.apartment?.name) });
   await notify(["owner"], `Neue Nachricht: ${b?.["guest-name"] ?? "Gast"}`, String(m.message).slice(0, 140), "./#posteingang");
 
   // Aktive automatische Antworten (z. B. WLAN) als Themen für die KI
