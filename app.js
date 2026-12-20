@@ -404,11 +404,8 @@ function renderPlan() {
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
     const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <input type="time" step="900" data-id="${esc(c.id)}" value="${esc(c.cleanStart || "")}" aria-label="Uhrzeit Reinigung"></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
-    return `${head}<div class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t"><label for="clean-${esc(c.id)}">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></label>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
+    return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
-  // Abgehakte Reinigungen merken (nur auf diesem Gerät)
-  let done = {}; try { done = JSON.parse(localStorage.getItem("kodi-clean") || "{}"); } catch {}
-  document.querySelectorAll("#plan .chk").forEach((c) => { c.checked = !!done[c.id]; c.addEventListener("change", () => { done[c.id] = c.checked; try { localStorage.setItem("kodi-clean", JSON.stringify(done)); } catch {} }); });
   renderPlanCal();
 }
 $("plan-filter").addEventListener("change", renderPlan);
@@ -455,7 +452,7 @@ $("plan-cal").addEventListener("click", (e) => {
   if (pm) { planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
   const ch = e.target.closest(".pc-chip"); if (!ch) return;
   planMode = "list"; renderPlanCal();
-  const row = $("clean-" + ch.dataset.id)?.closest(".row"); if (!row) return;
+  const row = $("clean-" + ch.dataset.id); if (!row) return;
   row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
 });
 $("plan").addEventListener("change", async (e) => {
