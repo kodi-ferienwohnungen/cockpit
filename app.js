@@ -98,7 +98,7 @@ function render() {
   $("today-sub").textContent = `${arr.length} Anreisen, ${dep.length} Abreisen`;
   $("kpis").innerHTML = [[unread, "Unterhaltungen mit neuen Nachrichten (24 Std.)", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
     .map((k) => `<div class="kpi${k[2] ? " hot" : ""}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join("");
-  const row = (b, k, t) => `<div class="row"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small></div><span class="tag ${k}">${esc(t)}</span></div>`;
+  const row = (b, k, t) => `<div class="row clk" data-b="${esc(b.id)}" role="button" tabindex="0"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small></div><span class="tag ${k}">${esc(t)}</span></div>`;
   $("moves").innerHTML = [...dep.map((b) => row(b, "out", "Abreise " + (b["check-out"] || ""))), ...arr.map((b) => row(b, "in", "Anreise " + (b["check-in"] || "")))].join("") || '<p class="empty">Heute keine An- oder Abreisen.</p>';
   const nx = real.filter((b) => diff(b.arrival) > 0).sort((a, b) => a.arrival.localeCompare(b.arrival)).slice(0, 6);
   $("next").innerHTML = nx.map((b) => row(b, "in", fmtS(b.arrival))).join("") || '<p class="empty">Keine kommenden Anreisen.</p>';
@@ -228,6 +228,10 @@ $("cal").addEventListener("click", (e) => {
   const fc = e.target.closest(".free-cell"); if (fc) { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
 });
 $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
+["moves", "next"].forEach((id) => {
+  $(id).addEventListener("click", (e) => { const r = e.target.closest(".row[data-b]"); if (r) showBooking(Number(r.dataset.b)); });
+  $(id).addEventListener("keydown", (e) => { const r = e.target.closest(".row[data-b]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(r.dataset.b)); } });
+});
 function showBooking(id) {
   const b = data.bookings.find((x) => x.id === id); if (!b) return;
   const blk = b["is-blocked-booking"], tel = String(b.phone || "").replace(/[^\d+]/g, "");
