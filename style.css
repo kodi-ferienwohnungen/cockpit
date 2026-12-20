@@ -97,3 +97,4 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .tag.same{background:#ff6b4a;color:#fff}
 @media(max-width:860px){nav button.out{margin:0 0 0 auto;padding:0 12px}.cal td.name,.cal th.name{width:110px}}
 [hidden]{display:none!important}
+.m{white-space:pre-wrap;overflow-wrap:anywhere}

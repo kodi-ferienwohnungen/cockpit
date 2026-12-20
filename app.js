@@ -75,10 +75,10 @@ function render() {
   // Heute
   const arr = real.filter((b) => diff(b.arrival) === 0), dep = real.filter((b) => diff(b.departure) === 0);
   const occ = flats.filter((f) => real.some((b) => b.apartment?.id === f.id && diff(b.arrival) <= 0 && diff(b.departure) > 0)).length;
-  const unread = data.threads?.unread_messages ?? 0;
+  const since = Date.now() - 864e5, unread = (data.threads?.threads ?? []).filter((t) => new Date(String(t.latest_message?.created_at || "").replace(" ", "T")) > since).length;
   $("hello").textContent = "Heute, " + fmt(D0, { weekday: "long", day: "numeric", month: "long" });
   $("today-sub").textContent = `${arr.length} Anreisen, ${dep.length} Abreisen`;
-  $("kpis").innerHTML = [[unread, "ungelesene Nachrichten", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
+  $("kpis").innerHTML = [[unread, "Unterhaltungen mit neuen Nachrichten (24 Std.)", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
     .map((k) => `<div class="kpi${k[2] ? " hot" : ""}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join("");
   const row = (b, k, t) => `<div class="row"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small></div><span class="tag ${k}">${esc(t)}</span></div>`;
   $("moves").innerHTML = [...dep.map((b) => row(b, "out", "Abreise " + (b["check-out"] || ""))), ...arr.map((b) => row(b, "in", "Anreise " + (b["check-in"] || "")))].join("") || '<p class="empty">Heute keine An- oder Abreisen.</p>';
@@ -153,9 +153,9 @@ $("threads").addEventListener("click", async (e) => {
   $("conv").innerHTML = `<header><h3>${esc(t?.booking?.guest_name)}</h3><small>${esc(short(t?.apartment?.name))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
   <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
   try {
-    const m = await api("?action=messages&booking=" + cur);
-    const list = (m.messages ?? []).slice().reverse();
-    $("msgs").innerHTML = list.map((x) => `<div class="m ${x.type === 2 ? "me" : ""}">${esc(x.message)}${x.subject ? `<small>${esc(x.subject)}</small>` : ""}</div>`).join("") || '<p class="empty">Noch keine Nachrichten.</p>';
+    const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
+    const list = (m.messages ?? []).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    $("msgs").innerHTML = list.map((x) => `<div class="m ${x.type === 2 ? "me" : ""}">${esc(x.message)}<small>${esc(x.type === 2 ? "Du" : "Gast")} · ${esc(String(x.createdAt || "").slice(0, 16))}</small></div>`).join("") || '<p class="empty">Noch keine Nachrichten.</p>';
     $("msgs").scrollTop = 1e9;
   } catch (err) { $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 });

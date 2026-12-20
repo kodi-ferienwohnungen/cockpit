@@ -75,7 +75,10 @@ Deno.serve(async (req) => {
     if (action === "messages") {
       const id = url.searchParams.get("booking");
       if (!id || !/^\d+$/.test(id)) return json({ error: "booking fehlt" }, 400);
-      return json(await smoobu("GET", `/api/reservations/${id}/messages`));
+      const q: Record<string, string> = {};
+      const org = url.searchParams.get("onlyRelatedToGuest");
+      if (org === "true" || org === "false") q.onlyRelatedToGuest = org;
+      return json(await smoobu("GET", `/api/reservations/${id}/messages`, q));
     }
     if (action === "send" && req.method === "POST") {
       const { booking, text } = await req.json();
