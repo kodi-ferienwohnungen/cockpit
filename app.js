@@ -449,10 +449,16 @@ function renderPlanCal() {
       return `<button type="button" class="pc-chip ${aptKey(c.apartment)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}"><b>${esc(flatLabel(c.apartment))}${c.hint || c.nextHint ? " ⚠️" : ""}</b><small>${esc(t)}${c.nextGuests ? " · " + esc(c.nextGuests) + " P." : ""}</small>${who(c.cleanerId) ? `<small>${esc(who(c.cleanerId))}</small>` : ""}</button>`;
     }).join("")}</div>`;
   }
-  const n = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).length;
-  $("plan-cal").innerHTML = `<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
+  const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
+  const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
+  const pm = person ? team.find((t) => t.id === Number(f)) : null;
+  const ph = String(pm?.phone || "").replace(/[^\d+]/g, "").replace(/^00/, "+").replace(/^0/, "+49").replace(/^\+/, "");
+  const shareText = person ? `Hallo ${person}, hier ist dein Reinigungsplan für ${fmt(first, { month: "long", year: "numeric" })}:\n\n` + inMonth.map((c) => `${fmt(parse(c.date), { weekday: "short", day: "2-digit", month: "2-digit" })}  ${short(c.apartment)} ab ${c.cleanStart || c.checkout} Uhr${c.sameDay ? ` (EILIG, neue Gäste ab ${c.nextCheckin})` : ""}${c.nextGuests ? `, ${c.nextGuests} Pers.` : ""}${c.hint || c.nextHint ? `\n   ⚠️ ${c.hint || c.nextHint}` : ""}`).join("\n") + (inMonth.length ? "" : "Keine Reinigungen.") : "";
+  const mlist = person ? `<div class="plan-head" style="margin:16px 0 4px"><h3 style="margin:0">Plan von ${esc(person)} im ${esc(fmt(first, { month: "long" }))}</h3><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(shareText)}">Per WhatsApp schicken</a><button type="button" class="btn" id="plan-copy">Text kopieren</button></div>` + (inMonth.map((c) => `<div class="row"><div class="t">${esc(fmt(parse(c.date), { weekday: "short", day: "numeric", month: "numeric" }))} · ${esc(short(c.apartment))}<small>ab ${esc(c.cleanStart || c.checkout)}${c.sameDay ? ` · neue Gäste ab ${esc(c.nextCheckin)}` : ""}${c.nextGuests ? ` · ${esc(c.nextGuests)} Pers.` : ""}</small>${c.hint || c.nextHint ? `<span class="hint">⚠️ ${esc(c.hint || c.nextHint)}</span>` : ""}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`).join("") || '<p class="empty">Keine Reinigungen in diesem Monat.</p>') : "";
+  $("plan-cal").innerHTML = `<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${person ? esc(person) + ": " : ""}${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
     <div class="pc-legend"><span><i class="a1"></i>${esc(flatLabel("la forêt"))}</span><span><i class="a2"></i>${esc(flatLabel("le soleil"))}</span><span><i class="a3"></i>${esc(flatLabel("la barrèt"))}</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
     <div class="pc-grid">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((w) => `<div class="pc-wd">${w}</div>`).join("")}${cells}</div>
+    ${mlist}
     <p class="sub">Zeit: ab Abreise (oder eingetragener Uhrzeit) bis zur Anreise der neuen Gäste, „offen“ heißt keine Anreise am selben Tag. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste.</p>`;
 }
 document.querySelector(".plan-mode").addEventListener("click", (e) => {
@@ -463,6 +469,7 @@ document.querySelector(".plan-mode").addEventListener("click", (e) => {
 $("plan-cal").addEventListener("click", (e) => {
   const pm = e.target.closest("[data-pm]");
   if (pm) { planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
+  if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
   const ch = e.target.closest(".pc-chip"); if (!ch) return;
   planMode = "list"; renderPlanCal();
   const row = $("clean-" + ch.dataset.id); if (!row) return;
@@ -486,10 +493,10 @@ function alertMsg(t) { $("team-msg").textContent = t; }
 async function loadTeam() {
   try { team = (await api("?action=team")).cleaners ?? []; } catch (e) { $("team").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   const f = $("plan-filter"), keep = f.value;
-  f.innerHTML = `<option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}">Nur ${esc(m.name)}</option>`).join("");
+  f.innerHTML = `<option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}">Plan von ${esc(m.name)}</option>`).join("");
   f.value = [...f.options].some((o) => o.value === keep) ? keep : "";
   const count = (id) => (data?.cleaning ?? []).filter((c) => c.cleanerId === id).length;
-  $("team").innerHTML = team.map((m) => `<div class="row"><div class="t">${esc(m.name)}<small>${count(m.id) === 1 ? "1 Reinigung" : count(m.id) + " Reinigungen"} zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
+  $("team").innerHTML = team.map((m) => `<div class="row"><div class="t">${esc(m.name)}<small>${count(m.id) === 1 ? "1 Reinigung" : count(m.id) + " Reinigungen"} zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-plan="${m.id}">Monatsplan</button><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
   renderPlan();
 }
 $("team-form").addEventListener("submit", async (e) => {
@@ -498,7 +505,12 @@ $("team-form").addEventListener("submit", async (e) => {
   try { await api("?action=team_add", { method: "POST", body: JSON.stringify({ name: $("tm-name").value, phone: $("tm-phone").value }) }); $("tm-name").value = ""; $("tm-phone").value = ""; alertMsg(""); await loadTeam(); }
   catch (err) { alertMsg(err.message); } finally { b.disabled = false; }
 });
-$("team").addEventListener("click", (e) => { const b = e.target.closest("[data-cal]"); if (b) showMember(Number(b.dataset.cal)); });
+$("team").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cal]"); if (b) return showMember(Number(b.dataset.cal));
+  const p = e.target.closest("[data-plan]"); if (!p) return;
+  $("plan-filter").value = p.dataset.plan; planMode = "kal"; renderPlan();
+  $("plan-cal").scrollIntoView({ block: "start", behavior: "smooth" });
+});
 function showMember(id) {
   const m = team.find((x) => x.id === id); if (!m) return;
   const webcal = m.ics.replace(/^https:/, "webcal:");
