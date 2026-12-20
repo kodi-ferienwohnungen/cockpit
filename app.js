@@ -13,7 +13,10 @@ const day = (n) => { const d = new Date(D0); d.setDate(d.getDate() + n); return 
 const fmt = (d, o) => d.toLocaleDateString("de-DE", o);
 const fmtS = (s) => fmt(parse(s), { weekday: "short", day: "numeric", month: "numeric" });
 const eur = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-const short = (n) => String(n || "").split("/").pop().trim();
+// Putzfirma kennt die Wohnungen unter den Straßennamen
+const STREET = [[/for[eêè]t/i, "Jürgenohl"], [/soleil/i, "Marktstraße"], [/barr[eèé]t/i, "Schilderstraße"]];
+const street = (n) => STREET.find(([r]) => r.test(String(n || "")))?.[1];
+const short = (n) => (typeof role !== "undefined" && role === "cleaning" && street(n)) || String(n || "").split("/").pop().trim();
 const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
@@ -56,6 +59,8 @@ async function load() {
   try {
     data = await api("?action=overview");
     role = data.role;
+    // Rolle für den Service Worker merken (Push-Texte mit Straßennamen für die Putzfirma)
+    try { caches.open("kodi-meta").then((c) => c.put("role", new Response(role))); } catch {}
     try { localStorage.setItem("kodi-cache", JSON.stringify(data)); } catch {}
     render();
     loadEvents();
@@ -421,7 +426,7 @@ $("plan-filter").addEventListener("change", renderPlan);
 // ---------- Reinigungsplan als Monatskalender ----------
 let planMode = null, planMonth = null;
 try { planMode = localStorage.getItem("kodi-planmode"); } catch {}
-const aptKey = (n) => { const s = short(n).toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
+const aptKey = (n) => { const s = String(n || "").toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
 const flatLabel = (n) => short(n).replace(/\s*No\.?°?\s*\d+\s*$/i, "").replace(/^(la|le|les)\s+/i, "");
 const hm = (t) => String(t || "").replace(/:00$/, "");
 function renderPlanCal() {
@@ -446,7 +451,7 @@ function renderPlanCal() {
   }
   const n = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).length;
   $("plan-cal").innerHTML = `<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
-    <div class="pc-legend"><span><i class="a1"></i>la forêt</span><span><i class="a2"></i>le soleil</span><span><i class="a3"></i>la barrèt</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
+    <div class="pc-legend"><span><i class="a1"></i>${esc(flatLabel("la forêt"))}</span><span><i class="a2"></i>${esc(flatLabel("le soleil"))}</span><span><i class="a3"></i>${esc(flatLabel("la barrèt"))}</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
     <div class="pc-grid">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((w) => `<div class="pc-wd">${w}</div>`).join("")}${cells}</div>
     <p class="sub">Zeit: ab Abreise (oder eingetragener Uhrzeit) bis zur Anreise der neuen Gäste, „offen“ heißt keine Anreise am selben Tag. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste.</p>`;
 }
@@ -705,7 +710,7 @@ async function loadEvents() {
         if (x.status === "open") body += `<div class="act" data-id="${esc(x.id)}"><label>${esc(what)} um <input type="time" value="${esc((x.requested_time || "").padStart(5, "0"))}"></label><button class="btn pri" type="button" data-ok="1">Passt</button><input type="text" placeholder="Notiz (optional), z. B. erst ab 13 Uhr"><button class="btn" type="button" data-ok="0">Passt nicht</button></div>`;
         else body += `<div><span class="tag ${x.status === "accepted" ? "ok" : "no"}">${x.status === "accepted" ? `Bestätigt: ${esc(what)} ${esc(x.requested_time)} Uhr, in Smoobu eingetragen` : "Abgelehnt"}</span>${x.answer_note ? ` <small>${esc(x.answer_note)}</small>` : ""}</div>`;
       }
-      return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(x.apartment)}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}</div>`;
+      return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(short(x.apartment))}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}</div>`;
     }).join("") || '<p class="empty">Keine neuen Meldungen in den letzten drei Wochen.</p>';
   } catch (e) { $("events").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }

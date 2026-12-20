@@ -5,7 +5,9 @@ import { admin } from "./lib.ts";
 
 const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const prev = (d: string) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
-const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
+// Die Putzfirma kennt die Wohnungen unter den Straßennamen
+const STREET: [RegExp, string][] = [[/for[eêè]t/i, "Jürgenohl"], [/soleil/i, "Marktstraße"], [/barr[eèé]t/i, "Schilderstraße"]];
+const short = (n?: string) => STREET.find(([r]) => r.test(String(n ?? "")))?.[1] ?? String(n ?? "").split("/").pop()!.trim();
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 
 // Ortszeit Europe/Berlin -> UTC im iCal-Format
@@ -50,7 +52,7 @@ Deno.serve(async (req) => {
       next && nm.get(Number(next.id)) ? `Hinweis (neue Gäste): ${nm.get(Number(next.id))}` : "",
     ].filter(Boolean).join("\n");
     return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, endT)}`,
-      `SUMMARY:${esc(`${same ? "EILIG: " : ""}${nm.get(Number(b.id)) || (next && nm.get(Number(next.id))) ? "⚠️ " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`,
+      `SUMMARY:${esc(`${same ? "EILIG: " : ""}${nm.get(Number(b.id)) || (next && nm.get(Number(next.id))) ? "⚠️ " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(short(b.apartment?.name))}`,
       // Erinnerung am Vorabend um 18 Uhr
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`Morgen: ${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)} ab ${start}`)}`, `TRIGGER;VALUE=DATE-TIME:${utc(prev(b.departure), "18:00")}`, "END:VALARM", "END:VEVENT"].join("\r\n");
   });
