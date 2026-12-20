@@ -122,11 +122,11 @@ function render() {
 }
 
 // ---------- Umsatz (Monat wählbar, Jahresübersicht) ----------
-let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [];
+let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [], smoobuM = null;
 const revData = {}, revLoaded = {};
 async function loadRev(y) {
   if (revLoaded[y]) return;
-  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revLoaded[y] = true; renderRev(); }
+  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revLoaded[y] = true; smoobuM = r.smoobuMonthly; renderRev(); }
   catch (e) { $("rev-note").textContent = "Umsatz konnte nicht geladen werden: " + e.message; }
 }
 function renderRev() {
@@ -136,20 +136,32 @@ function renderRev() {
   $("rev-note").textContent = revLoaded[revY] ? "" : "Lade Buchungen für " + revY + " …";
   $("rev-next").disabled = revY > D0.getFullYear() + 1;
   if (!all) { $("rev-kpis").innerHTML = ""; $("rev").innerHTML = ""; $("rev-year").innerHTML = ""; return; }
-  const z = () => ({ air: 0, bkg: 0, dir: 0 }), sum = (r) => r.air + r.bkg + r.dir;
+  const z = () => ({ air: 0, bkg: 0, dir: 0, fa: 0, fb: 0 }), sum = (r) => r.air + r.bkg + r.dir, fee = (r) => r.fa + r.fb;
+  const add = (r, b) => { const k = chan(b); if (k === "blk") return; const p = Number(b.price) || 0, c = Number(b["commission-included"]) || 0; r[k] += p; if (k === "air") r.fa += c; else if (k === "bkg") r.fb += c; };
+  const sm = Number(smoobuM) || 0, past = (i) => new Date(revY, i, 1) <= D0 || all.some((b) => parse(b.departure).getMonth() === i);
   const months = [...Array(12)].map(z);
-  all.forEach((b) => { const k = chan(b); if (k !== "blk") months[parse(b.departure).getMonth()][k] += Number(b.price) || 0; });
+  all.forEach((b) => add(months[parse(b.departure).getMonth()], b));
+  const netM = (i) => sum(months[i]) - fee(months[i]) - (sum(months[i]) || past(i) ? sm : 0);
   const inM = all.filter((b) => parse(b.departure).getMonth() === revM);
-  const rev = revFlats.map((f) => { const r = z(); inM.filter((b) => b.apartment?.id === f.id).forEach((b) => { const k = chan(b); if (k !== "blk") r[k] += Number(b.price) || 0; }); return [short(f.name), r]; });
-  const tot = sum(months[revM]), yt = months.reduce((s, r) => s + sum(r), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
-  const k = months[revM], nts = inM.reduce((s, b) => s + nights(b), 0);
-  $("rev-kpis").innerHTML = [[eur(tot), "Umsatz " + fmt(d, { month: "long" }), 1], [eur(k.air), "über Airbnb"], [eur(k.bkg), "über Booking.com"], [eur(k.dir), "direkt / andere"], [nts, "gebuchte Nächte"], [eur(yt), "Jahr " + revY + " gesamt"]]
+  const rev = revFlats.map((f) => { const r = z(); inM.filter((b) => b.apartment?.id === f.id).forEach((b) => add(r, b)); return [short(f.name), r]; });
+  const k = months[revM], tot = sum(k), nts = inM.reduce((s, b) => s + nights(b), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
+  const yNet = months.reduce((s, _, i) => s + (sum(months[i]) ? netM(i) : 0), 0), yGross = months.reduce((s, r) => s + sum(r), 0);
+  $("rev-kpis").innerHTML = [[eur(netM(revM)), "Ergebnis " + fmt(d, { month: "long" }) + " nach Abgaben", 1], [eur(tot), "Umsatz brutto"], ["− " + eur(k.fa), "Airbnb-Gebühr"], ["− " + eur(k.fb), "Booking.com-Provision"], ["− " + eur(sm), "Smoobu"], [nts, "gebuchte Nächte"]]
     .map((x) => `<div class="kpi${x[2] ? " hot" : ""}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
-  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b>${esc(eur(sum(r)))}</b></div>`).join("");
+  $("rev-sm").value = smoobuM ?? "";
+  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b title="Ergebnis nach Gebühren (Smoobu anteilig)">${esc(eur(sum(r) - fee(r) - sm / Math.max(1, revFlats.length)))}<small>${esc(eur(sum(r)))} brutto</small></b></div>`).join("");
   const mx = Math.max(1, ...months.map(sum));
   $("rev-year-h").textContent = "Jahresübersicht " + revY;
-  $("rev-year").innerHTML = months.map((r, i) => `<button type="button" class="ym${i === revM ? " on" : ""}" data-m="${i}" title="${esc(fmt(new Date(revY, i, 1), { month: "long" }) + ": " + eur(sum(r)))}"><span class="yv">${sum(r) ? esc(eur(sum(r)).replace(/\s?€/, "")) : ""}</span><span class="col">${["dir", "bkg", "air"].map((c) => `<i class="${c}" style="height:${(r[c] / mx) * 100}%"></i>`).join("")}</span><span class="yl">${esc(fmt(new Date(revY, i, 1), { month: "short" }).replace(".", ""))}</span></button>`).join("");
+  $("rev-year-sub").textContent = `Brutto ${eur(yGross)} · nach Abgaben ${eur(yNet)}. Zahlen über den Balken: Ergebnis nach Abgaben. Tippe auf einen Monat, um ihn anzuzeigen.`;
+  $("rev-year").innerHTML = months.map((r, i) => `<button type="button" class="ym${i === revM ? " on" : ""}" data-m="${i}" title="${esc(fmt(new Date(revY, i, 1), { month: "long" }) + ": " + eur(sum(r)) + " brutto, " + eur(netM(i)) + " nach Abgaben")}"><span class="yv">${sum(r) ? esc(eur(netM(i)).replace(/\s?€/, "")) : ""}</span><span class="col">${["dir", "bkg", "air"].map((c) => `<i class="${c}" style="height:${(r[c] / mx) * 100}%"></i>`).join("")}</span><span class="yl">${esc(fmt(new Date(revY, i, 1), { month: "short" }).replace(".", ""))}</span></button>`).join("");
 }
+$("rev-sm-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const v = Number(String($("rev-sm").value).replace(",", ".")) || 0;
+  $("rev-sm-msg").textContent = "Speichere …";
+  try { const r = await api("?action=setting", { method: "POST", body: JSON.stringify({ key: "smoobu_monthly", value: v }) }); smoobuM = r.value; $("rev-sm-msg").textContent = "Gespeichert."; renderRev(); }
+  catch (err) { $("rev-sm-msg").textContent = "Das hat nicht geklappt: " + err.message; }
+});
 function revGo(dm) {
   let m = revM + dm, y = revY;
   if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }

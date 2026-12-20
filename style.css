@@ -223,3 +223,7 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .ym .yv{font-size:11px;min-height:15px;white-space:nowrap}
 .ym .yl{font-size:13px}
 @media(max-width:600px){.ybars{gap:2px}.ym .yv{display:none}.ym .col{height:110px;width:80%}}
+.br b small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.br{grid-template-columns:110px minmax(0,1fr) 110px}
+.sm-form{grid-template-columns:minmax(0,260px) auto;align-items:end;display:grid}
+.sm-form input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px}
