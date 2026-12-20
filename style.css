@@ -1,6 +1,7 @@
 :root{color-scheme:light dark;
---bg:light-dark(#fbf7f2,#14171c);--panel:light-dark(#ffffff,#1c2027);--ink:light-dark(#1b2230,#eef0f3);--mute:light-dark(#5d6574,#a3aab6);
---line:light-dark(#ebe3d8,#2c323b);--side:light-dark(#1b2230,#0d0f13);--acc:#ff6b4a;
+--bg:light-dark(#f5f2ec,#0f1513);--panel:light-dark(#ffffff,#172019);--ink:light-dark(#1c2a25,#e9efec);--mute:light-dark(#5e6b66,#9cada6);
+--line:light-dark(#e7e1d6,#24302b);--side:light-dark(#18342d,#0a0f0d);--acc:#177a63;--acc-ink:light-dark(#156d58,#6fd6b4);--acc-soft:light-dark(#e3f2ec,#1a3029);--warm:light-dark(#b45f3c,#f0a07c);--warm-soft:light-dark(#fbeee6,#33241d);
+--shadow:light-dark(0 1px 2px #1c2a250d,0 0 0 #0000);
 --air:#ff5a5f;--bkg:#2f6fe0;--dir:#d99a00;--blk:light-dark(#c9ced6,#4a515c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -37,7 +38,7 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .air{background:var(--air)}.bkg{background:var(--bkg)}.dir{background:var(--dir)}.blk{background:var(--blk)}
 .row .t{flex:1}.row .t small{display:block;color:var(--mute);font-size:14px}
 .tag{font-size:13px;border-radius:99px;padding:2px 10px;background:light-dark(#f3ede5,#262b33);white-space:nowrap}
-.tag.in{background:#2f6fe01f;color:light-dark(#1d4fb0,#8fb4ff)}.tag.out{background:#ff6b4a22;color:light-dark(#b8391c,#ffab96)}
+.tag.in{background:#2f6fe01f;color:light-dark(#1d4fb0,#8fb4ff)}.tag.out{background:var(--warm-soft);color:var(--warm)}
 .chk{width:24px;height:24px;accent-color:var(--acc)}
 /* Kalender */
 .cal{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px}
@@ -59,7 +60,7 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .inbox{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px;min-height:540px}
 .threads{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .th{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:14px 16px}
-.th.on{background:light-dark(#fff2ec,#2a2220)}
+.th.on{background:var(--acc-soft)}
 .th b{display:flex;align-items:center;gap:8px}.th small{display:block;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .th .new{width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:auto}
 .conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 130px);min-height:460px}
@@ -95,7 +96,7 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .top .btn{min-height:40px}
 nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#cfd5de;border-radius:10px;min-height:44px}
 .plan .row{align-items:flex-start}
-.tag.same{background:#ff6b4a;color:#fff}
+.tag.same{background:var(--warm);color:light-dark(#fff,#2a1a12)}
 @media(max-width:860px){nav button.out{margin:0 0 0 auto;padding:0 12px}.cal td.name,.cal th.name{width:110px}}
 [hidden]{display:none!important}
 .m{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -172,7 +173,7 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 select.who{display:block;max-width:100%}
 .when{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px}
 .when input{min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
-select.who.none{border-color:#ff6b4a;color:light-dark(#b8391c,#ffab96)}
+select.who.none{border-color:var(--warm);color:var(--warm)}
 .plan .t label{display:block;cursor:pointer}
 .dlg h3{margin:18px 0 6px;font-size:17px}
 .dlg.wide{width:min(720px,calc(100vw - 24px))}
@@ -190,3 +191,25 @@ button.row.tpl:first-child{border-top:0}
 .tag.on{background:#1f9d5522;color:light-dark(#137a40,#7fe0a8)}
 .tag.off{color:var(--mute)}
 .note{background:light-dark(#fff6e0,#2a2616);border:1px solid light-dark(#f0d48a,#5a4b1d);border-radius:12px;padding:12px 14px;margin:0 0 16px}
+
+/* Farbschema 2 (Eukalyptus) */
+.card,.kpi,.threads,.conv,.cal{box-shadow:var(--shadow)}
+nav{background:var(--side)}
+nav .logo b{color:#7fd8b9}
+nav a{color:#c9d8d2}
+nav a:hover{background:#ffffff0f}
+nav a.on{background:#ffffff1c;color:#fff;box-shadow:inset 3px 0 0 #7fd8b9}
+nav a .n{background:#7fd8b9;color:#0f2a22;font-weight:600}
+nav .foot{color:#8fa39b}
+nav button.out{border-color:#ffffff2e;color:#c9d8d2}
+.kpi.hot{background:linear-gradient(135deg,#177a63,#1f9677);border-color:transparent}
+.th .new{background:var(--acc-ink)}
+.cal th.today,.cal th em,.ai label{color:var(--acc-ink)}
+.ai{border-color:var(--acc-soft);background:light-dark(#f7fbf9,#141d19)}
+.m.me{background:var(--acc);color:#fff}
+.tag{background:light-dark(#f0ece4,#222b27)}
+.m{background:light-dark(#f0ece4,#222b27)}
+.br .track{background:light-dark(#f0ece4,#222b27)}
+.selbar{border-color:var(--acc)}
+.btn:hover{background:var(--bg)}.btn.pri:hover{background:#136652}
+.err{color:light-dark(#b3261e,#ff8a80)}
