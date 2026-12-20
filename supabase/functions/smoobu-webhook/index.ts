@@ -37,8 +37,12 @@ async function autoReply(replies: Record<string, any>[], id: number, b: Record<s
     await notify(["owner"], `Gast fragt nochmal: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)}) hat die automatische Antwort schon bekommen. Bitte selbst antworten.`, "./#posteingang");
     return;
   }
+  // Hat der Gast schon eine andere automatische Antwort bekommen, den Schlusssatz ("Meld dich gern ...") weglassen
+  const { count: earlier } = await admin.from("auto_reply_log").select("id", { count: "exact", head: true }).eq("booking_id", bookingId).eq("ok", true);
+  let text2 = fill(body, b);
+  if (earlier) text2 = text2.replace(/\n+\s*(Meld|Melde) dich gern[^\n]*\s*$/i, "").trim();
   try {
-    await smoobu("POST", `/api/reservations/${bookingId}/messages/send-message-to-guest`, undefined, { messageBody: fill(body, b) });
+    await smoobu("POST", `/api/reservations/${bookingId}/messages/send-message-to-guest`, undefined, { messageBody: text2 });
     await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500) });
     await notify(["owner"], `Automatisch beantwortet: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)})`, "./#vorlagen");
   } catch (e) {
