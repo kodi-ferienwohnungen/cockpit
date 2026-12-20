@@ -4,6 +4,7 @@ import { smoobu } from "./smoobu.ts";
 import { admin } from "./lib.ts";
 
 const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const prev = (d: string) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
 const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 
@@ -44,7 +45,9 @@ Deno.serve(async (req) => {
       mine.get(Number(b.id)) || "",
     ].filter(Boolean).join("\n");
     return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, end)}`,
-      `SUMMARY:${esc(`${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`, "END:VEVENT"].join("\r\n");
+      `SUMMARY:${esc(`${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`,
+      // Erinnerung am Vorabend um 18 Uhr
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`Morgen: ${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)} ab ${start}`)}`, `TRIGGER;VALUE=DATE-TIME:${utc(prev(b.departure), "18:00")}`, "END:VALARM", "END:VEVENT"].join("\r\n");
   });
   const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//KoDi Cockpit//Reinigung//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     `X-WR-CALNAME:${esc(`KoDi Reinigung (${c.name})`)}`, "X-WR-TIMEZONE:Europe/Berlin", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H", ...ev, "END:VCALENDAR"].join("\r\n");
