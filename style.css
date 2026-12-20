@@ -113,3 +113,4 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .login .btn+.btn{margin-top:8px}#code{font-size:22px;letter-spacing:.3em;text-align:center}
 .back{display:none}
 @media(max-width:860px){.inbox:not(.open) .conv{display:none}.inbox.open .threads{display:none}.back{display:inline-flex;margin-bottom:8px}.inbox{min-height:0}.conv .msgs{max-height:none}}
+.th .tm{margin-left:auto;font-weight:400;font-size:12px;color:var(--mute);padding-left:8px}
