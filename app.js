@@ -163,16 +163,19 @@ $("threads").addEventListener("click", async (e) => {
   cur = Number(b.dataset.id);
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", x === b));
   const t = data.threads.threads.find((x) => x.booking?.id === cur);
-  $("conv").innerHTML = `<header><h3>${esc(t?.booking?.guest_name)}</h3><small>${esc(short(t?.apartment?.name))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
+  document.querySelector(".inbox").classList.add("open"); scrollTo(0, 0);
+  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button><h3>${esc(t?.booking?.guest_name)}</h3><small>${esc(short(t?.apartment?.name))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
   <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn" id="suggest">KI-Vorschlag</button><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
   try {
     const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
     const list = (m.messages ?? []).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     $("msgs").innerHTML = list.map((x) => `<div class="m ${x.type === 2 ? "me" : ""}">${esc(x.message)}<small>${esc(x.type === 2 ? "Du" : "Gast")} · ${esc(String(x.createdAt || "").slice(0, 16))}</small></div>`).join("") || '<p class="empty">Noch keine Nachrichten.</p>';
     $("msgs").scrollTop = 1e9;
+    if (matchMedia("(max-width:860px)").matches) $("reply").scrollIntoView({ block: "end" });
   } catch (err) { $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 });
 $("conv").addEventListener("click", async (e) => {
+  if (e.target.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
   if (e.target.id === "suggest") {
     e.target.disabled = true; $("send-msg").textContent = "KI schreibt einen Vorschlag …";
     try {
