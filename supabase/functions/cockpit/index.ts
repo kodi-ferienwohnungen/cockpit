@@ -146,12 +146,14 @@ Deno.serve(async (req) => {
     }
     // Preise setzen: { apartments: [id], from, to, price, minStay }
     if (action === "rates" && req.method === "POST") {
-      const { apartments, from, to, price, minStay } = await req.json();
+      const { apartments, from, to, dates, price, minStay } = await req.json();
       const ids = (apartments ?? []).map(Number).filter((x: number) => x > 0);
-      if (!ids.length || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to ?? from)) return json({ error: "Wohnung oder Datum fehlt" }, 400);
+      // entweder ein Zeitraum (from/to) oder eine Liste einzelner Tage (dates)
+      const list = Array.isArray(dates) ? dates.filter(isDate).slice(0, 400) : [];
+      if (!ids.length || (!list.length && (!isDate(from) || !isDate(to ?? from)))) return json({ error: "Wohnung oder Datum fehlt" }, 400);
       const p = Number(price);
       if (!(p >= 10 && p <= 5000)) return json({ error: "Bitte einen Preis zwischen 10 und 5000 € angeben" }, 400);
-      const op: Record<string, unknown> = { dates: [from === (to ?? from) ? from : `${from}:${to}`], daily_price: p };
+      const op: Record<string, unknown> = { dates: list.length ? list : [from === (to ?? from) ? from : `${from}:${to}`], daily_price: p };
       if (minStay) op.min_length_of_stay = Math.max(1, Math.min(30, Number(minStay)));
       await smoobu("POST", "/api/rates", {}, { apartments: ids, operations: [op] });
       return json({ ok: true });

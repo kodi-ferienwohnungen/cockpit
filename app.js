@@ -143,7 +143,7 @@ function cal(B, flats) {
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const prices = days.map((d) => {
       const r = rates[f.id]?.[iso(d)], free = r && r.available > 0;
-      return `<td class="pr${free ? " free" : ""}"><button type="button" class="pb" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Preis ändern">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
+      return `<td class="pr${free ? " free" : ""}"><button type="button" class="pb${sel.has(f.id + "|" + iso(d)) ? " sel" : ""}" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Antippen zum Auswählen">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
     }).join("");
     return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr><tr class="prow"><td class="name"><small>Preis/Nacht</small></td>${prices}</tr>`;
   }).join("");
@@ -166,7 +166,7 @@ async function loadRates(days, flats) {
 // Buchung im Kalender antippen
 $("cal").addEventListener("click", (e) => {
   const bar = e.target.closest(".bar[data-b]"); if (bar) return showBooking(Number(bar.dataset.b));
-  const pb = e.target.closest(".pb"); if (pb) return showPrice(Number(pb.dataset.f), pb.dataset.d);
+  const pb = e.target.closest(".pb"); if (pb) return toggleSel(pb);
   const fc = e.target.closest(".free-cell"); if (fc) { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
 });
 $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
@@ -236,33 +236,53 @@ function showNew(fid, date) {
 }
 $("new-booking").addEventListener("click", () => showNew(data.apartments[0]?.id, null));
 
-// Preis ändern
-function showPrice(fid, date) {
-  const f = data.apartments.find((x) => x.id === fid), r = rates[fid]?.[date] || {};
-  $("dlg-body").innerHTML = `<h2>Preis ändern</h2><p class="sub">${esc(short(f?.name))}</p>
+// Preise auswählen (mehrere Tage, auch über Wohnungen hinweg)
+const sel = new Set();
+function toggleSel(pb) {
+  const k = pb.dataset.f + "|" + pb.dataset.d;
+  if (sel.has(k)) sel.delete(k); else sel.add(k);
+  pb.classList.toggle("sel", sel.has(k));
+  selBar();
+}
+function selBar() {
+  $("selbar").hidden = !sel.size;
+  $("sel-n").textContent = sel.size === 1 ? "1 Tag ausgewählt" : sel.size + " Tage ausgewählt";
+}
+$("sel-clear").addEventListener("click", () => { sel.clear(); document.querySelectorAll(".pb.sel").forEach((x) => x.classList.remove("sel")); selBar(); });
+$("sel-edit").addEventListener("click", () => showPrice());
+
+// Preis ändern für die ausgewählten Tage
+function showPrice() {
+  const items = [...sel].map((k) => { const [f, d] = k.split("|"); return { f: Number(f), d }; }).sort((a, b) => a.d.localeCompare(b.d));
+  const flatsSel = [...new Set(items.map((x) => x.f))], names = flatsSel.map((id) => short(data.apartments.find((a) => a.id === id)?.name)).join(", ");
+  const prices = [...new Set(items.map((x) => rates[x.f]?.[x.d]?.price).filter((x) => x != null))];
+  const fid = flatsSel[0], date = items[0]?.d, r = prices.length === 1 ? { price: prices[0] } : {};
+  const range = items.length === 1 ? fmtS(date) : `${items.length} Tage, ${fmtS(items[0].d)} bis ${fmtS(items[items.length - 1].d)}`;
+  $("dlg-body").innerHTML = `<h2>Preis ändern</h2><p class="sub">${esc(names)} · ${esc(range)}</p>
     <form id="price-form" class="pf">
-      <label>Von <input type="date" id="pf-from" value="${esc(date)}" required></label>
-      <label>Bis einschließlich <input type="date" id="pf-to" value="${esc(date)}" required></label>
       <label>Preis pro Nacht (€) <input type="number" id="pf-price" min="10" max="5000" step="1" value="${esc(r.price != null ? Math.round(r.price) : "")}" required></label>
-      <label>Mindestaufenthalt (Nächte, optional) <input type="number" id="pf-min" min="1" max="30" step="1" value="${esc(r.min_length_of_stay || "")}"></label>
-      <label class="chkl"><input type="checkbox" id="pf-all"> Für alle Wohnungen übernehmen</label>
+      <label>Mindestaufenthalt (Nächte, optional) <input type="number" id="pf-min" min="1" max="30" step="1"></label>
+      <label class="chkl"><input type="checkbox" id="pf-all"${flatsSel.length > 1 ? " checked disabled" : ""}> Dieselben Tage auch für alle anderen Wohnungen</label>
       <p class="sub">Der Preis wird in Smoobu gespeichert und von dort an Airbnb und Booking.com weitergegeben.</p>
       <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
       <p class="msg" id="pf-msg"></p>
     </form>`;
+  $("pf-price").focus();
   $("price-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const from = $("pf-from").value, to = $("pf-to").value;
-    if (to < from) { $("pf-msg").textContent = "„Bis“ muss nach „Von“ liegen."; return; }
-    const ids = $("pf-all").checked ? data.apartments.map((x) => x.id) : [fid];
-    const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("pf-msg").textContent = "Speichere in Smoobu …";
+    const price = Number($("pf-price").value), minStay = $("pf-min").value ? Number($("pf-min").value) : null;
+    // je Wohnung die ausgewählten Tage; bei "alle Wohnungen" dieselben Tage überall
+    const groups = new Map();
+    const allDays = [...new Set(items.map((x) => x.d))];
+    if ($("pf-all").checked && flatsSel.length === 1) data.apartments.forEach((a) => groups.set(a.id, allDays));
+    else items.forEach((x) => groups.set(x.f, [...(groups.get(x.f) || []), x.d]));
+    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("pf-msg").textContent = "Speichere in Smoobu …";
     try {
-      await api("?action=rates", { method: "POST", body: JSON.stringify({ apartments: ids, from, to, price: Number($("pf-price").value), minStay: $("pf-min").value ? Number($("pf-min").value) : null }) });
-      for (const id of ids) for (let d = parse(from); d <= parse(to); d.setDate(d.getDate() + 1)) {
-        const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        rates[id] = rates[id] || {}; rates[id][k] = { ...(rates[id][k] || {}), price: Number($("pf-price").value), min_length_of_stay: $("pf-min").value ? Number($("pf-min").value) : rates[id][k]?.min_length_of_stay ?? null };
+      for (const [id, dates] of groups) {
+        await api("?action=rates", { method: "POST", body: JSON.stringify({ apartments: [id], dates, price, minStay }) });
+        for (const k of dates) { rates[id] = rates[id] || {}; rates[id][k] = { ...(rates[id][k] || {}), price, ...(minStay ? { min_length_of_stay: minStay } : {}) }; }
       }
-      $("dlg").close(); cal();
+      sel.clear(); selBar(); $("dlg").close(); cal();
     } catch (err) { $("pf-msg").textContent = "Nicht gespeichert: " + err.message; btn.disabled = false; }
   });
   $("dlg").showModal();

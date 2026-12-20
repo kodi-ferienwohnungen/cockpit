@@ -159,3 +159,6 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .danger{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .danger .btn{color:light-dark(#a32020,#ff9a9a)}
 .danger .btn.warn{background:#e03030;color:#fff;border-color:#e03030}
+.pb.sel{background:var(--acc);color:#fff;border-radius:6px}
+.selbar{position:sticky;bottom:12px;margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:10px 14px;box-shadow:0 6px 20px #0004;z-index:5}
+.selbar span{flex:1;font-weight:600;min-width:140px}
