@@ -156,13 +156,14 @@ Deno.serve(async (req) => {
       const slim = bookings
         .filter((b: any) => b.type !== "cancellation" && !b["is-blocked-booking"] && String(b.departure).startsWith(String(y)))
         .map((b: any) => ({ id: b.id, arrival: b.arrival, departure: b.departure, price: b.price, "commission-included": b["commission-included"], apartment: { id: b.apartment?.id }, channel: { name: b.channel?.name } }));
-      const { data: st } = await admin.from("app_config").select("value").eq("key", "smoobu_monthly").maybeSingle();
-      return json({ year: y, bookings: slim, smoobuMonthly: Number(st?.value ?? 0) || 0 });
+      const { data: st } = await admin.from("app_config").select("key,value").in("key", ["smoobu_monthly", "cleaning_cost"]);
+      const cv = (k: string) => Number((st ?? []).find((r) => r.key === k)?.value ?? 0) || 0;
+      return json({ year: y, bookings: slim, smoobuMonthly: cv("smoobu_monthly"), cleaningCost: cv("cleaning_cost") });
     }
     // Einstellung: monatliche Smoobu-Kosten (für das Ergebnis im Umsatz)
     if (action === "setting" && req.method === "POST") {
       const { key, value } = await req.json();
-      if (key !== "smoobu_monthly") return json({ error: "Unbekannte Einstellung" }, 400);
+      if (key !== "smoobu_monthly" && key !== "cleaning_cost") return json({ error: "Unbekannte Einstellung" }, 400);
       const v = Math.max(0, Math.min(10000, Number(value) || 0));
       await admin.from("app_config").upsert({ key, value: String(v) });
       return json({ ok: true, value: v });
