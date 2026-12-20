@@ -333,7 +333,7 @@ async function loadTeam() {
   f.innerHTML = `<option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}">Nur ${esc(m.name)}</option>`).join("");
   f.value = [...f.options].some((o) => o.value === keep) ? keep : "";
   const count = (id) => (data?.cleaning ?? []).filter((c) => c.cleanerId === id).length;
-  $("team").innerHTML = team.map((m) => `<div class="row"><div class="t">${esc(m.name)}<small>${count(m.id)} Reinigungen zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
+  $("team").innerHTML = team.map((m) => `<div class="row"><div class="t">${esc(m.name)}<small>${count(m.id) === 1 ? "1 Reinigung" : count(m.id) + " Reinigungen"} zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
   renderPlan();
 }
 $("team-form").addEventListener("submit", async (e) => {

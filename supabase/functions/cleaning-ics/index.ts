@@ -48,5 +48,5 @@ Deno.serve(async (req) => {
   });
   const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//KoDi Cockpit//Reinigung//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     `X-WR-CALNAME:${esc(`KoDi Reinigung (${c.name})`)}`, "X-WR-TIMEZONE:Europe/Berlin", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H", ...ev, "END:VCALENDAR"].join("\r\n");
-  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store" } });
+  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
 });
