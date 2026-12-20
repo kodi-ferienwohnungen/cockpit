@@ -8,7 +8,7 @@ const fmt = (d: string) => { const [y, m, t] = d.split("-"); return `${t}.${m}.`
 const short = (n?: string) => String(n ?? "").split("/").pop()!.trim();
 const daysUntil = (d: string) => Math.round((new Date(d + "T12:00:00Z").getTime() - Date.now()) / 864e5);
 
-type Req = { is_time_request: boolean; time_type: "checkin" | "checkout" | "none"; requested_time: string; summary: string; topic: string; topic_sure: boolean };
+type Req = { is_time_request: boolean; time_type: "checkin" | "checkout" | "none"; requested_time: string; summary: string; topic: string; topic_sure: boolean; needs_reply: boolean };
 
 async function handleReservation(action: string, b: Record<string, any>) {
   if (!b || b["is-blocked-booking"]) return;
@@ -58,8 +58,6 @@ async function handleMessage(d: Record<string, any>) {
   ]);
   const m = (msgs?.messages ?? []).find((x: any) => x.id === msgId) ?? (msgs?.messages ?? []).filter((x: any) => x.type === 1).pop();
   if (!m?.message) return;
-  // Für die Antwort-Erinnerung nach 2 Stunden vormerken
-  await admin.from("reply_watch").insert({ message_id: msgId, booking_id: bookingId, guest: b?.["guest-name"] ?? null, apartment: short(b?.apartment?.name) });
   await notify(["owner"], `Neue Nachricht: ${b?.["guest-name"] ?? "Gast"}`, String(m.message).slice(0, 140), "./#posteingang");
 
   // Aktive automatische Antworten (z. B. WLAN) als Themen für die KI
@@ -69,7 +67,8 @@ async function handleMessage(d: Record<string, any>) {
     "Du prüfst Nachrichten von Ferienwohnungsgästen. Erkenne, ob der Gast eine andere Check-in-Zeit (früher oder später anreisen) oder Check-out-Zeit (früher oder später abreisen) wünscht oder danach fragt. " +
       "Gib requested_time im Format HH:MM an (24 Stunden), oder einen leeren String, wenn keine Uhrzeit genannt ist. " +
       "summary: ein kurzer deutscher Satz für die Reinigungsfirma, ohne Namen, Telefonnummern oder E-Mail-Adressen, z. B. 'Gast fragt, ob Check-in schon um 14:00 möglich ist.' " +
-      "topic: die id des Themas aus der Themenliste, nach dem der Gast konkret fragt, sonst 'none'. topic_sure nur true, wenn die Nachricht eindeutig eine Frage zu genau diesem Thema ist.",
+      "topic: die id des Themas aus der Themenliste, nach dem der Gast konkret fragt, sonst 'none'. topic_sure nur true, wenn die Nachricht eindeutig eine Frage zu genau diesem Thema ist. " +
+      "needs_reply: true, wenn der Gast eine Frage stellt, um etwas bittet, ein Problem meldet oder sonst eine Antwort erwartet. false bei reinem Dank, Bestätigung, Gruß oder Info ohne Frage (z. B. 'Danke!', 'Alles klar', 'Wir sind angekommen').",
     `Standard: Check-in ${b?.["check-in"] || "16:00"}, Check-out ${b?.["check-out"] || "10:00"}.\nThemen: ${JSON.stringify(topics)}\nNachricht des Gastes:\n${m.message}`,
     {
       type: "object",
@@ -80,11 +79,14 @@ async function handleMessage(d: Record<string, any>) {
         summary: { type: "string" },
         topic: { type: "string", enum: [...topics.map((t) => t.id), "none"] },
         topic_sure: { type: "boolean" },
+        needs_reply: { type: "boolean" },
       },
-      required: ["is_time_request", "time_type", "requested_time", "summary", "topic", "topic_sure"],
+      required: ["is_time_request", "time_type", "requested_time", "summary", "topic", "topic_sure", "needs_reply"],
       additionalProperties: false,
     },
-  );
+  ).catch((e) => { console.error("claude failed", (e as Error).message); return null; });
+  // Für die Antwort-Erinnerung nach 2 Stunden vormerken, aber nur wenn der Gast eine Antwort erwartet (ohne KI: immer)
+  if (!r || r.needs_reply) await admin.from("reply_watch").insert({ message_id: msgId, booking_id: bookingId, guest: b?.["guest-name"] ?? null, apartment: short(b?.apartment?.name) });
   if (r && r.topic !== "none" && r.topic_sure) await autoReply(replies ?? [], Number(r.topic), b, bookingId, msgId, String(m.message));
   if (!r?.is_time_request || r.time_type === "none") return;
   await admin.from("events").insert({
