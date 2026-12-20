@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
 
   <section class="view" id="v-kalender">
     <div class="top">
-      <div><h1>Belegung</h1><p>14 Tage, alle Wohnungen auf einen Blick</p></div>
+      <div><h1>Belegung</h1><p>14 Tage, alle Wohnungen auf einen Blick. Buchung antippen für Details, Preis antippen zum Ändern.</p></div>
       <div class="tools"><button class="btn" id="prev" type="button">Zurück</button><button class="btn" id="now" type="button">Heute</button><button class="btn" id="next-wk" type="button">Weiter</button></div>
     </div>
     <div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Direkt / andere</span><span><i class="dot blk"></i>Gesperrt</span></div>
@@ -89,7 +89,8 @@
 </main>
 </div>
 
+<dialog id="dlg" class="dlg"><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

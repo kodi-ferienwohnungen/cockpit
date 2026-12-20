@@ -18,7 +18,7 @@ const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Direkt / andere", blk: "Ge
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 
-let data = null, role = null, off = -2, cur = null;
+let data = null, role = null, off = -2, cur = null, rates = {};
 
 // ---------- Anmeldung ----------
 $("login-form").addEventListener("submit", async (e) => {
@@ -134,12 +134,83 @@ function cal(B, flats) {
       if (!b) return "<td></td>";
       const a = diff(b.arrival), len = diff(b.departure) - Math.max(a, off), left = a < off ? 0 : 50, w = len * 100 + (a < off ? 50 : 0);
       const tip = `${b["guest-name"] || "Gesperrt"} · ${b.channel?.name || ""} · ${fmtS(b.arrival)} bis ${fmtS(b.departure)}`;
-      return `<td><span class="bar ${chan(b)}" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(b["is-blocked-booking"] ? "Gesperrt" : b["guest-name"])}</span></td>`;
+      return `<td><span class="bar ${chan(b)}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(b["is-blocked-booking"] ? "Gesperrt" : b["guest-name"])}</span></td>`;
     }).join("");
-    return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr>`;
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const prices = days.map((d) => {
+      const r = rates[f.id]?.[iso(d)], free = r && r.available > 0;
+      return `<td class="pr${free ? " free" : ""}"><button type="button" class="pb" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Preis ändern">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
+    }).join("");
+    return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr><tr class="prow"><td class="name"><small>Preis/Nacht</small></td>${prices}</tr>`;
   }).join("");
   $("cal").innerHTML = h;
+  loadRates(days, flats);
 }
+let ratesKey = "";
+async function loadRates(days, flats) {
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const key = iso(days[0]) + "|" + iso(days[days.length - 1]);
+  if (key === ratesKey) return; ratesKey = key;
+  try {
+    const r = await api(`?action=rates&from=${iso(days[0])}&to=${iso(days[days.length - 1])}&apartments=${flats.map((f) => f.id).join(",")}`);
+    for (const [id, v] of Object.entries(r.rates || {})) rates[id] = { ...(rates[id] || {}), ...v };
+    if (ratesKey === key) cal();
+  } catch (e) { ratesKey = ""; }
+}
+
+// Buchung im Kalender antippen
+$("cal").addEventListener("click", (e) => {
+  const bar = e.target.closest(".bar[data-b]"); if (bar) return showBooking(Number(bar.dataset.b));
+  const pb = e.target.closest(".pb"); if (pb) return showPrice(Number(pb.dataset.f), pb.dataset.d);
+});
+$("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
+function showBooking(id) {
+  const b = data.bookings.find((x) => x.id === id); if (!b) return;
+  const blk = b["is-blocked-booking"], tel = String(b.phone || "").replace(/[^\d+]/g, "");
+  const line = (k, v) => v || v === 0 ? `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>` : "";
+  $("dlg-body").innerHTML = `<h2>${esc(blk ? "Gesperrt" : b["guest-name"])}</h2><p class="sub">${esc(short(b.apartment?.name))} · ${esc(b.channel?.name || "")}</p>
+    ${line("Anreise", fmtS(b.arrival) + (b["check-in"] ? ", ab " + b["check-in"] : ""))}${line("Abreise", fmtS(b.departure) + (b["check-out"] ? ", bis " + b["check-out"] : ""))}
+    ${line("Nächte", nights(b))}${blk ? "" : line("Gäste", `${b.adults || 0} Erwachsene${b.children ? ", " + b.children + " Kinder" : ""}`)}
+    ${blk ? "" : line("Preis", b.price ? eur(b.price) + (b["price-paid"] === "Yes" ? " (bezahlt)" : "") : "")}${line("Telefon", b.phone)}${line("E-Mail", b.email)}${line("Buchungsnr.", b["reference-id"] || b.id)}
+    ${b.notice ? `<div class="note">${esc(b.notice)}</div>` : ""}
+    <div class="dlg-act">${tel ? `<a class="btn pri" href="tel:${esc(tel)}">Anrufen</a>` : ""}${blk ? "" : `<button type="button" class="btn pri" id="dlg-chat">Chat öffnen</button>`}${b.email && !/guest\.(airbnb|booking)/.test(b.email) ? `<a class="btn" href="mailto:${esc(b.email)}">E-Mail</a>` : ""}<button type="button" class="btn" data-close>Schließen</button></div>`;
+  const c = $("dlg-body").querySelector("#dlg-chat");
+  if (c) c.addEventListener("click", () => { $("dlg").close(); location.hash = "posteingang"; openConv(b.id, b["guest-name"], b.apartment?.name); });
+  $("dlg").showModal();
+}
+// Preis ändern
+function showPrice(fid, date) {
+  const f = data.apartments.find((x) => x.id === fid), r = rates[fid]?.[date] || {};
+  $("dlg-body").innerHTML = `<h2>Preis ändern</h2><p class="sub">${esc(short(f?.name))}</p>
+    <form id="price-form" class="pf">
+      <label>Von <input type="date" id="pf-from" value="${esc(date)}" required></label>
+      <label>Bis einschließlich <input type="date" id="pf-to" value="${esc(date)}" required></label>
+      <label>Preis pro Nacht (€) <input type="number" id="pf-price" min="10" max="5000" step="1" value="${esc(r.price != null ? Math.round(r.price) : "")}" required></label>
+      <label>Mindestaufenthalt (Nächte, optional) <input type="number" id="pf-min" min="1" max="30" step="1" value="${esc(r.min_length_of_stay || "")}"></label>
+      <label class="chkl"><input type="checkbox" id="pf-all"> Für alle Wohnungen übernehmen</label>
+      <p class="sub">Der Preis wird in Smoobu gespeichert und von dort an Airbnb und Booking.com weitergegeben.</p>
+      <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
+      <p class="msg" id="pf-msg"></p>
+    </form>`;
+  $("price-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const from = $("pf-from").value, to = $("pf-to").value;
+    if (to < from) { $("pf-msg").textContent = "„Bis“ muss nach „Von“ liegen."; return; }
+    const ids = $("pf-all").checked ? data.apartments.map((x) => x.id) : [fid];
+    const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("pf-msg").textContent = "Speichere in Smoobu …";
+    try {
+      await api("?action=rates", { method: "POST", body: JSON.stringify({ apartments: ids, from, to, price: Number($("pf-price").value), minStay: $("pf-min").value ? Number($("pf-min").value) : null }) });
+      for (const id of ids) for (let d = parse(from); d <= parse(to); d.setDate(d.getDate() + 1)) {
+        const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        rates[id] = rates[id] || {}; rates[id][k] = { ...(rates[id][k] || {}), price: Number($("pf-price").value), min_length_of_stay: $("pf-min").value ? Number($("pf-min").value) : rates[id][k]?.min_length_of_stay ?? null };
+      }
+      $("dlg").close(); cal();
+    } catch (err) { $("pf-msg").textContent = "Nicht gespeichert: " + err.message; btn.disabled = false; }
+  });
+  $("dlg").showModal();
+}
+$("dlg").addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target === $("dlg")) $("dlg").close(); });
+
 $("prev").addEventListener("click", () => { off -= 7; cal(); });
 $("next-wk").addEventListener("click", () => { off += 7; cal(); });
 $("now").addEventListener("click", () => { off = -2; cal(); });
@@ -159,13 +230,16 @@ function renderPlan() {
 }
 
 // ---------- Nachrichten ----------
-$("threads").addEventListener("click", async (e) => {
+$("threads").addEventListener("click", (e) => {
   const b = e.target.closest(".th"); if (!b) return;
-  cur = Number(b.dataset.id);
-  document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", x === b));
-  const t = data.threads.threads.find((x) => x.booking?.id === cur);
+  const id = Number(b.dataset.id), t = data.threads.threads.find((x) => x.booking?.id === id);
+  openConv(id, t?.booking?.guest_name, t?.apartment?.name);
+});
+async function openConv(id, name, apt) {
+  cur = id;
+  document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", Number(x.dataset.id) === id));
   document.querySelector(".inbox").classList.add("open"); scrollTo(0, 0);
-  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button><h3>${esc(t?.booking?.guest_name)}</h3><small>${esc(short(t?.apartment?.name))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
+  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button><h3>${esc(name)}</h3><small>${esc(short(apt))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
   <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn" id="suggest">KI-Vorschlag</button><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
   try {
     const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
@@ -174,7 +248,7 @@ $("threads").addEventListener("click", async (e) => {
     $("msgs").scrollTop = 1e9;
     if (matchMedia("(max-width:860px)").matches) $("reply").scrollIntoView({ block: "end" });
   } catch (err) { $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
-});
+}
 $("conv").addEventListener("click", async (e) => {
   if (e.target.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
   if (e.target.id === "suggest") {

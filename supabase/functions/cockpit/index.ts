@@ -132,6 +132,26 @@ Deno.serve(async (req) => {
       if (!r) return json({ error: "KI ist noch nicht eingerichtet (Claude-API-Schlüssel fehlt)" }, 503);
       return json(r);
     }
+    // Preise je Wohnung und Tag lesen
+    if (action === "rates" && req.method === "GET") {
+      const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
+      const ids = (url.searchParams.get("apartments") ?? "").split(",").filter((x) => /^\d+$/.test(x));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || !ids.length) return json({ error: "from, to oder apartments fehlt" }, 400);
+      const parts = await Promise.all(ids.map((id) => smoobu("GET", "/api/rates", { start_date: from, end_date: to, "apartments[]": id })));
+      return json({ rates: Object.assign({}, ...parts.map((p) => p?.data ?? {})) });
+    }
+    // Preise setzen: { apartments: [id], from, to, price, minStay }
+    if (action === "rates" && req.method === "POST") {
+      const { apartments, from, to, price, minStay } = await req.json();
+      const ids = (apartments ?? []).map(Number).filter((x: number) => x > 0);
+      if (!ids.length || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to ?? from)) return json({ error: "Wohnung oder Datum fehlt" }, 400);
+      const p = Number(price);
+      if (!(p >= 10 && p <= 5000)) return json({ error: "Bitte einen Preis zwischen 10 und 5000 € angeben" }, 400);
+      const op: Record<string, unknown> = { dates: [from === (to ?? from) ? from : `${from}:${to}`], daily_price: p };
+      if (minStay) op.min_length_of_stay = Math.max(1, Math.min(30, Number(minStay)));
+      await smoobu("POST", "/api/rates", {}, { apartments: ids, operations: [op] });
+      return json({ ok: true });
+    }
     if (action === "send" && req.method === "POST") {
       const { booking, text } = await req.json();
       if (!/^\d+$/.test(String(booking)) || !text?.trim()) return json({ error: "booking oder text fehlt" }, 400);
