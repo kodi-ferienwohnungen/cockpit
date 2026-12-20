@@ -67,7 +67,7 @@ async function handleMessage(d: Record<string, any>) {
     "Du prüfst Nachrichten von Ferienwohnungsgästen. Erkenne, ob der Gast eine andere Check-in-Zeit (früher oder später anreisen) oder Check-out-Zeit (früher oder später abreisen) wünscht oder danach fragt. " +
       "Gib requested_time im Format HH:MM an (24 Stunden), oder einen leeren String, wenn keine Uhrzeit genannt ist. " +
       "summary: ein kurzer deutscher Satz für die Reinigungsfirma, ohne Namen, Telefonnummern oder E-Mail-Adressen, z. B. 'Gast fragt, ob Check-in schon um 14:00 möglich ist.' " +
-      "topic: die id des Themas aus der Themenliste, nach dem der Gast konkret fragt, sonst 'none'. topic_sure nur true, wenn die Nachricht eindeutig eine Frage zu genau diesem Thema ist. " +
+      "topic: die id des Themas aus der Themenliste, auf das die Nachricht laut Beschreibung zutrifft (eine Frage oder z. B. das Schicken einer Angabe), sonst 'none'. topic_sure nur true, wenn die Nachricht eindeutig zu genau diesem Thema passt. " +
       "needs_reply: true, wenn der Gast eine Frage stellt, um etwas bittet, ein Problem meldet oder sonst eine Antwort erwartet. false bei reinem Dank, Bestätigung, Gruß oder Info ohne Frage (z. B. 'Danke!', 'Alles klar', 'Wir sind angekommen').",
     `Standard: Check-in ${b?.["check-in"] || "16:00"}, Check-out ${b?.["check-out"] || "10:00"}.\nThemen: ${JSON.stringify(topics)}\nNachricht des Gastes:\n${m.message}`,
     {
