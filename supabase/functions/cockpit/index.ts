@@ -2,6 +2,7 @@
 // Nur für angemeldete Nutzer. Rolle steht in app_metadata.role: "owner" (alles) oder "cleaning" (nur Reinigungsplan, ohne Gästedaten).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { smoobu } from "./smoobu.ts";
+import { admin, roleOf, notify, claudeJson } from "./lib.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -53,11 +54,44 @@ Deno.serve(async (req) => {
   });
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return json({ error: "Bitte anmelden" }, 401);
-  const role = user.app_metadata?.role ?? "none";
+  const role = await roleOf(user);
   const url = new URL(req.url);
   const action = url.searchParams.get("action") ?? "overview";
 
   try {
+    // Geräte für Push-Benachrichtigungen anmelden (alle Rollen)
+    if (action === "subscribe" && req.method === "POST") {
+      if (role === "none") return json({ error: "Kein Zugriff" }, 403);
+      const sub = await req.json();
+      if (!sub?.endpoint) return json({ error: "subscription fehlt" }, 400);
+      await admin.from("push_subscriptions").upsert({ endpoint: sub.endpoint, user_id: user.id, role, subscription: sub });
+      return json({ ok: true });
+    }
+    // Ereignisse und Anfragen (Putzfirma und Inhaber)
+    if (action === "events") {
+      if (role === "none") return json({ error: "Kein Zugriff" }, 403);
+      const { data } = await admin.from("events").select("id,created_at,kind,apartment,arrival,departure,guests,time_type,requested_time,guest_message,status,answer_note,answered_at")
+        .gte("created_at", new Date(Date.now() - 21 * 864e5).toISOString()).order("created_at", { ascending: false }).limit(100);
+      return json({ role, events: data ?? [] });
+    }
+    // Putzfirma (oder Inhaber) beantwortet eine Zeit-Anfrage
+    if (action === "answer" && req.method === "POST") {
+      if (role === "none") return json({ error: "Kein Zugriff" }, 403);
+      const { id, accept, time, note } = await req.json();
+      const { data: ev } = await admin.from("events").select("*").eq("id", id).eq("kind", "time_request").maybeSingle();
+      if (!ev) return json({ error: "Anfrage nicht gefunden" }, 404);
+      const t = String(time || ev.requested_time || "");
+      if (accept && !/^\d{1,2}:\d{2}$/.test(t)) return json({ error: "Bitte eine Uhrzeit angeben (z. B. 14:00)" }, 400);
+      if (accept) {
+        const field = ev.time_type === "checkout" ? "departureTime" : "arrivalTime";
+        await smoobu("PUT", `/api/reservations/${ev.booking_id}`, undefined, { [field]: t.padStart(5, "0") });
+      }
+      await admin.from("events").update({ status: accept ? "accepted" : "declined", requested_time: accept ? t : ev.requested_time, answer_note: note ?? null, answered_at: new Date().toISOString() }).eq("id", id);
+      const label = ev.time_type === "checkout" ? "Check-out" : "Check-in";
+      await notify(["owner"], `${label} ${accept ? "bestätigt" : "abgelehnt"}: ${ev.apartment}`,
+        accept ? `Neue Zeit ${t} ist in Smoobu eingetragen. Bitte dem Gast antworten.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}. Bitte dem Gast antworten.`, "./#posteingang");
+      return json({ ok: true });
+    }
     if (role === "cleaning") {
       const bookings = await allBookings(day(-1), day(60));
       return json({ role, cleaning: cleaningPlan(bookings) });
@@ -79,6 +113,24 @@ Deno.serve(async (req) => {
       const org = url.searchParams.get("onlyRelatedToGuest");
       if (org === "true" || org === "false") q.onlyRelatedToGuest = org;
       return json(await smoobu("GET", `/api/reservations/${id}/messages`, q));
+    }
+    if (action === "suggest" && req.method === "POST") {
+      const { booking } = await req.json();
+      if (!/^\d+$/.test(String(booking))) return json({ error: "booking fehlt" }, 400);
+      const [m, b] = await Promise.all([
+        smoobu("GET", `/api/reservations/${booking}/messages`, { onlyRelatedToGuest: "false" }),
+        smoobu("GET", `/api/reservations/${booking}`),
+      ]);
+      const conv = (m?.messages ?? []).slice(-12).map((x: any) => `${x.type === 2 ? "Gastgeber" : "Gast"}: ${String(x.message ?? "").slice(0, 1500)}`).join("\n\n");
+      const r = await claudeJson<{ reply: string }>(
+        "Du bist der freundliche Gastgeber der Ferienwohnungen 'Wohlfühl Oase' in Goslar (Harz). Schreibe eine kurze, herzliche Antwort auf die letzte Gastnachricht, in der Sprache des Gastes, per Du oder Sie wie der Gast. " +
+          "Erfinde keine Fakten (Codes, Preise, Adressen, Zusagen zu Zeiten). Wenn eine Info fehlt, schreibe, dass du dich kümmerst und dich meldest. Keine Signatur mit Namen.",
+        `Buchung: ${b?.apartment?.name ?? ""}, ${b?.arrival} bis ${b?.departure}, ${(b?.adults ?? 0) + (b?.children ?? 0)} Personen, Check-in ${b?.["check-in"] || "15:00"}, Check-out ${b?.["check-out"] || "11:00"}.\n\nVerlauf:\n${conv}`,
+        { type: "object", properties: { reply: { type: "string" } }, required: ["reply"], additionalProperties: false },
+        "medium",
+      );
+      if (!r) return json({ error: "KI ist noch nicht eingerichtet (Claude-API-Schlüssel fehlt)" }, 503);
+      return json(r);
     }
     if (action === "send" && req.method === "POST") {
       const { booking, text } = await req.json();

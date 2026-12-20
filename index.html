@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -69,8 +69,10 @@
   </section>
 
   <section class="view" id="v-reinigung">
-    <div class="top"><div><h1>Reinigungsplan</h1><p>Alle Abreisen der nächsten Wochen mit der jeweils nächsten Anreise</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
-    <div class="card plan"><div id="plan"></div></div>
+    <div class="top"><div><h1>Reinigungsplan</h1><p>Zeit-Anfragen von Gästen, neue Buchungen und Stornos, dazu alle Reinigungen der nächsten Wochen</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="card" id="push-card" hidden><h2>Benachrichtigungen</h2><p class="sub">Damit du sofort erfährst, wenn spontan gebucht oder storniert wird oder ein Gast eine andere Check-in- oder Check-out-Zeit möchte.</p><button class="btn pri" type="button" id="push">Benachrichtigungen aktivieren</button><p class="msg" id="push-msg"></p></div>
+    <div class="card"><h2>Anfragen und Meldungen</h2><div id="events"><p class="empty">Lade …</p></div></div>
+    <div class="card plan"><h2>Reinigungen</h2><div id="plan"></div></div>
   </section>
 
   <section class="view" id="v-umsatz">
@@ -82,6 +84,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

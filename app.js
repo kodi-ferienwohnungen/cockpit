@@ -45,6 +45,7 @@ async function load() {
     role = data.role;
     try { localStorage.setItem("kodi-cache", JSON.stringify(data)); } catch {}
     render();
+    loadEvents();
   } catch (e) {
     $("error").textContent = e.message === "Kein Zugriff"
       ? "Du bist angemeldet, hast aber noch keine Freigabe. Sag Daniel Bescheid, dann wird dein Zugang freigeschaltet."
@@ -151,7 +152,7 @@ $("threads").addEventListener("click", async (e) => {
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", x === b));
   const t = data.threads.threads.find((x) => x.booking?.id === cur);
   $("conv").innerHTML = `<header><h3>${esc(t?.booking?.guest_name)}</h3><small>${esc(short(t?.apartment?.name))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
-  <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
+  <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn" id="suggest">KI-Vorschlag</button><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
   try {
     const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
     const list = (m.messages ?? []).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -160,6 +161,14 @@ $("threads").addEventListener("click", async (e) => {
   } catch (err) { $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 });
 $("conv").addEventListener("click", async (e) => {
+  if (e.target.id === "suggest") {
+    e.target.disabled = true; $("send-msg").textContent = "KI schreibt einen Vorschlag …";
+    try {
+      const r = await api("?action=suggest", { method: "POST", body: JSON.stringify({ booking: cur }) });
+      $("reply").value = r.reply || ""; $("send-msg").textContent = "Vorschlag eingefügt. Bitte prüfen und dann senden.";
+    } catch (err) { $("send-msg").textContent = err.message; }
+    e.target.disabled = false; return;
+  }
   if (e.target.id !== "send") return;
   const text = $("reply").value.trim(); if (!text) return;
   e.target.disabled = true; $("send-msg").textContent = "Sende …";
@@ -171,12 +180,72 @@ $("conv").addEventListener("click", async (e) => {
   e.target.disabled = false;
 });
 
+// ---------- Anfragen und Meldungen ----------
+const KIND = { new: ["new", "Neue Buchung"], cancel: ["cx", "Storniert"], update: ["new", "Buchung geändert"], time_request: ["req", "Zeit-Anfrage"] };
+async function loadEvents() {
+  try {
+    const r = await api("?action=events");
+    const ev = (r.events ?? []).filter((x) => x.kind === "time_request" || !x.departure || diff(x.departure) >= -1);
+    $("events").innerHTML = ev.map((x) => {
+      const [k, label] = KIND[x.kind] || ["new", x.kind];
+      const when = new Date(x.created_at).toLocaleString("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+      const stay = x.arrival ? `${fmtS(x.arrival)} bis ${fmtS(x.departure)} · ${x.guests ?? "?"} Pers.` : "";
+      let body = "";
+      if (x.kind === "time_request") {
+        const what = x.time_type === "checkout" ? "Check-out" : "Check-in";
+        body = `<div class="q">${esc(x.guest_message)}${x.requested_time ? `<br><small>Gewünscht: ${esc(what)} ${esc(x.requested_time)} Uhr</small>` : ""}</div>`;
+        if (x.status === "open") body += `<div class="act" data-id="${esc(x.id)}"><label>${esc(what)} um <input type="time" value="${esc((x.requested_time || "").padStart(5, "0"))}"></label><button class="btn pri" type="button" data-ok="1">Passt</button><input type="text" placeholder="Notiz (optional), z. B. erst ab 13 Uhr"><button class="btn" type="button" data-ok="0">Passt nicht</button></div>`;
+        else body += `<div><span class="tag ${x.status === "accepted" ? "ok" : "no"}">${x.status === "accepted" ? `Bestätigt: ${esc(what)} ${esc(x.requested_time)} Uhr, in Smoobu eingetragen` : "Abgelehnt"}</span>${x.answer_note ? ` <small>${esc(x.answer_note)}</small>` : ""}</div>`;
+      }
+      return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(x.apartment)}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}</div>`;
+    }).join("") || '<p class="empty">Keine neuen Meldungen in den letzten drei Wochen.</p>';
+  } catch (e) { $("events").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+$("events").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-ok]"); if (!b) return;
+  const box = b.closest(".act"), accept = b.dataset.ok === "1";
+  const time = box.querySelector("input[type=time]").value, note = box.querySelector("input[type=text]").value.trim();
+  box.querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    await api("?action=answer", { method: "POST", body: JSON.stringify({ id: Number(box.dataset.id), accept, time, note }) });
+    loadEvents(); load();
+  } catch (err) { alertBox(box, err.message); box.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+});
+function alertBox(box, m) { let p = box.querySelector(".err"); if (!p) { p = document.createElement("p"); p.className = "err"; box.append(p); } p.textContent = m; }
+
+// ---------- Push-Benachrichtigungen ----------
+const VAPID = "BIRsi-ceBHsxWUSUImNka5T4e11QIe6S_l7Ts8MXyBO0ojaHKdxt10CYsAmsj_QoRsHWzRnsKS_zWEo3iJbykn8";
+const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+async function pushState() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    $("push-card").hidden = false; $("push").hidden = true;
+    $("push-msg").textContent = /iPhone|iPad/.test(navigator.userAgent) ? "Auf dem iPhone: unten auf Teilen tippen, dann \"Zum Home-Bildschirm\". Danach das Cockpit vom Home-Bildschirm öffnen und hier Benachrichtigungen aktivieren." : "Dieser Browser kann keine Benachrichtigungen empfangen.";
+    return;
+  }
+  const reg = await navigator.serviceWorker.register("sw.js");
+  const sub = await reg.pushManager.getSubscription();
+  $("push-card").hidden = !!sub && Notification.permission === "granted";
+  if (sub) api("?action=subscribe", { method: "POST", body: JSON.stringify(sub) }).catch(() => {});
+}
+$("push").addEventListener("click", async () => {
+  $("push-msg").textContent = "Einen Moment …";
+  try {
+    if ((await Notification.requestPermission()) !== "granted") throw new Error("Benachrichtigungen wurden nicht erlaubt. Du kannst das in den Einstellungen des Browsers ändern.");
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID) }));
+    await api("?action=subscribe", { method: "POST", body: JSON.stringify(sub) });
+    $("push-msg").textContent = "Aktiviert. Du bekommst ab jetzt Benachrichtigungen auf diesem Gerät.";
+    setTimeout(() => ($("push-card").hidden = true), 4000);
+  } catch (err) { $("push-msg").textContent = err.message; }
+});
+
 // ---------- Start ----------
 async function start(session) {
   if (!session) { $("login").hidden = false; $("app").hidden = true; return; }
   $("login").hidden = true; $("app").hidden = false;
   try { const c = JSON.parse(localStorage.getItem("kodi-cache") || "null"); if (c) { data = c; role = c.role; render(); } } catch {}
   load();
+  pushState().catch(() => {});
 }
 let started = false;
 sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT") return start(null); if (session && !started) { started = true; start(session); } });
