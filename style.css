@@ -171,3 +171,18 @@ select.who{display:block;margin-top:8px;max-width:100%}
 select.who.none{border-color:#ff6b4a;color:light-dark(#b8391c,#ffab96)}
 .plan .t label{display:block;cursor:pointer}
 .dlg h3{margin:18px 0 6px;font-size:17px}
+.dlg.wide{width:min(720px,calc(100vw - 24px))}
+.pf fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px}
+.pf legend{font-size:14px;color:var(--mute);padding:0 4px}
+.pf textarea{min-height:220px;resize:vertical;line-height:1.4}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:99px;padding:4px 10px;font-size:13px;min-height:32px}
+.prev{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.prev summary{cursor:pointer;color:var(--mute);font-size:14px}
+.prev .m{margin-top:8px;font-size:14px;max-height:260px;overflow:auto}
+.pf .act{font-weight:600}
+button.row.tpl{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;cursor:pointer}
+button.row.tpl:first-child{border-top:0}
+.tag.on{background:#1f9d5522;color:light-dark(#137a40,#7fe0a8)}
+.tag.off{color:var(--mute)}
+.note{background:light-dark(#fff6e0,#2a2616);border:1px solid light-dark(#f0d48a,#5a4b1d);border-radius:12px;padding:12px 14px;margin:0 0 16px}

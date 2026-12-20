@@ -3,6 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { smoobu } from "./smoobu.ts";
 import { admin, roleOf, notify, claudeJson } from "./lib.ts";
+import { schedule, type Tpl } from "./auto.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -234,6 +235,50 @@ Deno.serve(async (req) => {
       const { booking, text } = await req.json();
       if (!/^\d+$/.test(String(booking)) || !text?.trim()) return json({ error: "booking oder text fehlt" }, 400);
       await smoobu("POST", `/api/reservations/${booking}/messages/send-message-to-guest`, undefined, { messageBody: String(text).trim() });
+      return json({ ok: true });
+    }
+    // Automatische Nachrichten: Vorlagen verwalten, Vorschau und Plan der nächsten Sendungen
+    if (action === "tpl_list") {
+      const [{ data: tpls }, { data: sent }, bookings] = await Promise.all([
+        admin.from("msg_templates").select("*").order("id"),
+        admin.from("msg_sent").select("template_id,booking_id,sent_at,ok,error").order("sent_at", { ascending: false }).limit(40),
+        allBookings(day(-3), day(400)),
+      ]);
+      const now = new Date();
+      const done = new Set((sent ?? []).map((x) => `${x.template_id}:${x.booking_id}`));
+      const act = (tpls ?? []).filter((t) => t.active) as Tpl[];
+      const planned = schedule(act, bookings, now, new Date(now.getTime() + 14 * 864e5))
+        .filter((i) => !done.has(`${i.tpl.id}:${i.b.id}`) && (!i.tpl.activated_at || i.due >= new Date(i.tpl.activated_at)))
+        .slice(0, 40).map((i) => ({ tpl: i.tpl.id, booking: i.b.id, guest: i.b["guest-name"], apartment: i.b.apartment?.name, due: i.due }));
+      const byId = new Map(bookings.map((b) => [Number(b.id), b]));
+      const history = (sent ?? []).map((x) => ({ ...x, guest: byId.get(Number(x.booking_id))?.["guest-name"] ?? null, apartment: byId.get(Number(x.booking_id))?.apartment?.name ?? null }));
+      // Beispielbuchung für die Vorschau: nächste echte Anreise
+      const sample = bookings.filter((b) => !b["is-blocked-booking"] && b.type !== "cancellation" && b.arrival >= day(0)).sort((a, b) => a.arrival.localeCompare(b.arrival))[0] ?? null;
+      return json({ templates: tpls ?? [], planned, history, sample });
+    }
+    if (action === "tpl_save" && req.method === "POST") {
+      const t = await req.json();
+      const trig = ["booking", "arrival", "departure"].includes(t.trigger) ? t.trigger : null;
+      if (!trig || !String(t.name ?? "").trim() || !String(t.body ?? "").trim()) return json({ error: "Name, Zeitpunkt und Text sind nötig" }, 400);
+      const row: Record<string, unknown> = {
+        name: String(t.name).trim().slice(0, 80), trigger: trig,
+        day_offset: trig === "booking" ? 0 : Math.max(-60, Math.min(60, Math.round(Number(t.day_offset) || 0))),
+        send_hour: trig === "booking" ? null : Math.max(0, Math.min(23, Math.round(Number(t.send_hour ?? 10)))),
+        apartments: Array.isArray(t.apartments) && t.apartments.length ? t.apartments.map(Number) : null,
+        channels: Array.isArray(t.channels) && t.channels.length ? t.channels.filter((c: string) => ["air", "bkg", "dir"].includes(c)) : null,
+        body: String(t.body).slice(0, 8000), active: !!t.active, updated_at: new Date().toISOString(),
+      };
+      const id = Number(t.id) || null;
+      const { data: old } = id ? await admin.from("msg_templates").select("active").eq("id", id).maybeSingle() : { data: null };
+      if (row.active && !old?.active) row.activated_at = new Date().toISOString();
+      const q = id ? admin.from("msg_templates").update(row).eq("id", id) : admin.from("msg_templates").insert(row);
+      const { error } = await q;
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true });
+    }
+    if (action === "tpl_delete" && req.method === "POST") {
+      const { id } = await req.json();
+      await admin.from("msg_templates").delete().eq("id", Number(id));
       return json({ ok: true });
     }
     return json({ error: "Unbekannte Aktion" }, 400);

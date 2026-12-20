@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 
@@ -40,6 +40,7 @@
   <a href="#kalender" data-v="kalender" class="owner">Belegung</a>
   <a href="#posteingang" data-v="posteingang" class="owner">Posteingang <span class="n" id="unread"></span></a>
   <a href="#reinigung" data-v="reinigung">Reinigung</a>
+  <a href="#vorlagen" data-v="vorlagen" class="owner">Vorlagen</a>
   <a href="#umsatz" data-v="umsatz" class="owner">Umsatz</a>
   <button type="button" class="out" id="logout">Abmelden</button>
   <div class="foot">Live aus Smoobu. Airbnb und Booking.com laufen weiter über Smoobu.</div>
@@ -84,6 +85,13 @@
     <div class="card plan"><div class="plan-head"><h2>Reinigungen</h2><select id="plan-filter" aria-label="Filter"><option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option></select></div><div id="plan"></div></div>
   </section>
 
+  <section class="view" id="v-vorlagen">
+    <div class="top"><div><h1>Automatische Nachrichten</h1><p>Texte, die Gäste automatisch bekommen, zum Beispiel nach der Buchung oder am Anreisetag</p></div><button class="btn pri" type="button" id="tpl-new">+ Neue Vorlage</button></div>
+    <p class="note" id="tpl-note">Deine 7 Smoobu-Vorlagen sind übernommen, aber noch <b>ausgeschaltet</b>. Solange eine Vorlage auch in Smoobu (Gästeerlebnis › Kommunikation) läuft, bekäme der Gast sie doppelt. Schalte eine Vorlage hier also erst ein, wenn du sie in Smoobu gelöscht oder ausgeschaltet hast.</p>
+    <div class="card"><h2>Vorlagen</h2><div id="tpls"><p class="empty">Lade …</p></div></div>
+    <div class="grid2" style="margin-top:16px"><div class="card"><h2>Geplant (nächste 14 Tage)</h2><div id="tpl-plan"></div></div><div class="card"><h2>Zuletzt gesendet</h2><div id="tpl-hist"></div></div></div>
+  </section>
+
   <section class="view" id="v-umsatz">
     <div class="top"><div><h1 id="rev-title">Umsatz</h1><p>Buchungen mit Abreise in diesem Monat, nach Wohnung und Kanal</p></div></div>
     <div class="kpis" id="rev-kpis"></div>
@@ -94,6 +102,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

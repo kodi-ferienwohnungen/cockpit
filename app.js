@@ -69,11 +69,12 @@ async function load() {
 document.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("click", load));
 
 // ---------- Navigation ----------
-function views() { return role === "cleaning" ? ["reinigung"] : ["heute", "kalender", "posteingang", "reinigung", "umsatz"]; }
+function views() { return role === "cleaning" ? ["reinigung"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
 function show() {
   const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0];
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
   document.querySelectorAll("nav a").forEach((a) => { a.classList.toggle("on", a.dataset.v === v); a.hidden = !vs.includes(a.dataset.v); });
+  if (v === "vorlagen" && role === "owner") loadTpl();
 }
 addEventListener("hashchange", show);
 
@@ -364,6 +365,87 @@ function showMember(id) {
     try { await api("?action=team_remove", { method: "POST", body: JSON.stringify({ id }) }); (data.cleaning ?? []).forEach((c) => { if (c.cleanerId === id) c.cleanerId = null; }); $("dlg").close(); await loadTeam(); }
     catch (err) { $("tm-msg").textContent = err.message; del.disabled = false; }
   });
+}
+
+// ---------- Automatische Nachrichten ----------
+let tplData = null;
+const PH = ["Vorname", "Name", "Wohnung", "Anreise", "Abreise", "Nächte", "Personen", "Checkin", "Checkout"];
+const deD = (d) => d ? String(d).slice(0, 10).split("-").reverse().join(".") : "";
+function fillTpl(text, b) {
+  if (!b) return text;
+  const name = String(b["guest-name"] ?? "").trim(), first = String(b.firstname ?? "").trim() || name.split(/\s+/)[0] || "";
+  const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "15:00", Checkout: b["check-out"] || "11:00" };
+  return String(text).replace(/\{(Vorname|Name|Wohnung|Anreise|Abreise|Nächte|Personen|Checkin|Checkout)\}/g, (_, k) => v[k] ?? "");
+}
+function whenTxt(t) {
+  if (t.trigger === "booking") return "Sofort nach der Buchung";
+  const n = Math.abs(t.day_offset || 0), ev = t.trigger === "arrival" ? "Anreise" : "Abreise";
+  const d = n === 0 ? `Am ${ev}tag` : `${n} Tag${n > 1 ? "e" : ""} ${t.day_offset < 0 ? "vor" : "nach"} ${ev}`;
+  return `${d} um ${t.send_hour ?? 10}:00 Uhr`;
+}
+const aptName = (id) => short((data?.apartments ?? []).find((a) => Number(a.id) === Number(id))?.name ?? id);
+const aptsTxt = (t) => t.apartments?.length ? t.apartments.map(aptName).join(", ") : "Alle Wohnungen";
+const chTxt = (t) => t.channels?.length ? t.channels.map((c) => CH[c]).join(", ") : "";
+const dt = (s) => new Date(s).toLocaleString("de-DE", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+async function loadTpl() {
+  try { tplData = await api("?action=tpl_list"); } catch (e) { $("tpls").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  renderTpl();
+}
+function renderTpl() {
+  const T = tplData.templates, name = (id) => T.find((t) => t.id === id)?.name ?? "Gelöschte Vorlage";
+  $("tpl-note").hidden = T.some((t) => t.active);
+  $("tpls").innerHTML = T.map((t) => `<button type="button" class="row tpl" data-tpl="${t.id}"><div class="t">${esc(t.name)}<small>${esc(whenTxt(t))} · ${esc(aptsTxt(t))}${t.channels?.length ? " · " + esc(chTxt(t)) : ""}</small></div><span class="tag ${t.active ? "on" : "off"}">${t.active ? "Aktiv" : "Aus"}</span></button>`).join("") || '<p class="empty">Noch keine Vorlagen.</p>';
+  $("tpl-plan").innerHTML = tplData.planned.map((p) => `<div class="row"><div class="t">${esc(name(p.tpl))}<small>${esc(dt(p.due))} · ${esc(p.guest ?? "")} · ${esc(short(p.apartment))}</small></div></div>`).join("") || '<p class="empty">Nichts geplant. Es werden nur eingeschaltete Vorlagen verschickt.</p>';
+  $("tpl-hist").innerHTML = tplData.history.map((h) => `<div class="row"><div class="t">${esc(name(h.template_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)}${h.apartment ? " · " + esc(short(h.apartment)) : ""}</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") || '<p class="empty">Noch nichts gesendet.</p>';
+}
+$("tpls").addEventListener("click", (e) => { const b = e.target.closest("[data-tpl]"); if (b) showTpl(tplData.templates.find((t) => t.id === Number(b.dataset.tpl))); });
+$("tpl-new").addEventListener("click", () => showTpl({ id: null, name: "", trigger: "arrival", day_offset: -1, send_hour: 18, apartments: null, channels: null, body: "Hallo {Vorname},\n\n", active: false }));
+$("dlg").addEventListener("close", () => $("dlg").classList.remove("wide"));
+function showTpl(t) {
+  if (!t) return;
+  const flats = [...(data?.apartments ?? [])].sort((a, b) => (Number(String(a.name).match(/(\d+)\s*$/)?.[1]) || 9) - (Number(String(b.name).match(/(\d+)\s*$/)?.[1]) || 9));
+  const offs = []; for (let i = -14; i <= 14; i++) offs.push(i);
+  const offTxt = (i) => i === 0 ? "am Tag selbst" : `${Math.abs(i)} Tag${Math.abs(i) > 1 ? "e" : ""} ${i < 0 ? "vorher" : "danach"}`;
+  $("dlg-body").innerHTML = `<h2>${t.id ? "Vorlage bearbeiten" : "Neue Vorlage"}</h2><p class="sub">Platzhalter wie {Vorname} werden beim Versand automatisch ersetzt.</p>
+    <form class="pf" id="tpl-form">
+      <label>Name<input type="text" id="t-name" value="${esc(t.name)}" maxlength="80" required></label>
+      <label>Zeitpunkt<select id="t-trig"><option value="booking">Sofort nach der Buchung</option><option value="arrival">Rund um die Anreise</option><option value="departure">Rund um die Abreise</option></select></label>
+      <div class="two" id="t-when"><label>Tag<select id="t-off">${offs.map((i) => `<option value="${i}">${offTxt(i)}</option>`).join("")}</select></label><label>Uhrzeit<select id="t-hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}">${h}:00 Uhr</option>`).join("")}</select></label></div>
+      <fieldset><legend>Wohnungen (keine Auswahl = alle)</legend>${flats.map((f) => `<label class="chkl"><input type="checkbox" name="t-apt" value="${f.id}"${t.apartments?.map(Number).includes(Number(f.id)) ? " checked" : ""}> ${esc(short(f.name))}</label>`).join("")}</fieldset>
+      <fieldset><legend>Buchungsportale (keine Auswahl = alle)</legend>${["air", "bkg", "dir"].map((c) => `<label class="chkl"><input type="checkbox" name="t-ch" value="${c}"${t.channels?.includes(c) ? " checked" : ""}> ${CH[c]}</label>`).join("")}</fieldset>
+      <label>Text<textarea id="t-body" rows="12" required>${esc(t.body)}</textarea></label>
+      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}</div>
+      <details class="prev" open><summary>Vorschau${tplData?.sample ? " mit der Buchung von " + esc(tplData.sample["guest-name"]) : ""}</summary><div class="m" id="t-prev"></div></details>
+      <label class="chkl act"><input type="checkbox" id="t-active"${t.active ? " checked" : ""}> Aktiv: automatisch an Gäste senden</label>
+      <p class="sub" id="t-warn" hidden>Achtung: Ist dieselbe Nachricht noch in Smoobu eingeschaltet, bekommt der Gast sie doppelt. Es werden nur Nachrichten verschickt, die ab jetzt fällig werden.</p>
+      <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
+      ${t.id ? '<div class="danger"><button type="button" class="btn" id="t-del">Vorlage löschen</button></div>' : ""}
+      <p class="msg" id="t-msg"></p>
+    </form>`;
+  $("dlg").classList.add("wide");
+  $("t-trig").value = t.trigger; $("t-off").value = String(t.day_offset ?? 0); $("t-hour").value = String(t.send_hour ?? 10);
+  const upd = () => { $("t-when").hidden = $("t-trig").value === "booking"; $("t-prev").textContent = fillTpl($("t-body").value, tplData?.sample); $("t-warn").hidden = !$("t-active").checked || t.active; };
+  ["t-trig", "t-body", "t-active"].forEach((id) => $(id).addEventListener("input", upd)); $("t-active").addEventListener("change", upd); upd();
+  $("dlg-body").querySelector(".chips").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-ph]"); if (!c) return;
+    const ta = $("t-body"), s = ta.selectionStart ?? ta.value.length, txt = `{${c.dataset.ph}}`;
+    ta.setRangeText(txt, s, ta.selectionEnd ?? s, "end"); ta.focus(); upd();
+  });
+  $("tpl-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const b = e.submitter; b.disabled = true; $("t-msg").textContent = "Speichere …";
+    const body = { id: t.id, name: $("t-name").value, trigger: $("t-trig").value, day_offset: Number($("t-off").value), send_hour: Number($("t-hour").value), apartments: [...document.querySelectorAll("[name=t-apt]:checked")].map((x) => Number(x.value)), channels: [...document.querySelectorAll("[name=t-ch]:checked")].map((x) => x.value), body: $("t-body").value, active: $("t-active").checked };
+    try { await api("?action=tpl_save", { method: "POST", body: JSON.stringify(body) }); $("dlg").close(); await loadTpl(); }
+    catch (err) { $("t-msg").textContent = err.message; b.disabled = false; }
+  });
+  const del = $("t-del"); let armed = false;
+  if (del) del.addEventListener("click", async () => {
+    if (!armed) { armed = true; del.textContent = "Wirklich löschen? Nochmal tippen"; return; }
+    del.disabled = true;
+    try { await api("?action=tpl_delete", { method: "POST", body: JSON.stringify({ id: t.id }) }); $("dlg").close(); await loadTpl(); }
+    catch (err) { $("t-msg").textContent = err.message; del.disabled = false; }
+  });
+  $("dlg").showModal();
 }
 
 // ---------- Nachrichten ----------
