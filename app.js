@@ -27,7 +27,7 @@ $("login-form").addEventListener("submit", async (e) => {
   $("login-msg").textContent = "Sende Code …";
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } });
   if (error) { $("login-msg").textContent = /rate|limit|security/i.test(error.message) ? "Gerade wurden zu viele Mails verschickt. Bitte in ein paar Minuten nochmal versuchen. Hast du schon einen Code bekommen, kannst du ihn direkt eingeben." : "Das hat nicht geklappt: " + error.message; }
-  else $("login-msg").textContent = "Code ist unterwegs. Schau in dein Postfach (auch im Spam-Ordner).";
+  else $("login-msg").textContent = "Mail ist unterwegs. Gib den Code hier ein oder tippe auf den Link in der Mail (auch im Spam-Ordner schauen).";
   try { localStorage.setItem("kodi-email", email); } catch {}
   $("login-form").hidden = true; $("code-form").hidden = false; $("code").value = ""; $("code").focus();
 });
