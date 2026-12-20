@@ -145,3 +145,17 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .cal th em{display:block;font-style:normal;font-size:11px;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
 .cal th.m1,.cal td.m1{border-left:2px solid var(--mute)}
 @media(max-width:860px){.cal col.cn{width:110px}.cal td.name,.cal th.name{font-size:12px;padding:0 8px}}
+:root{--dir:#f2c200}
+.bar.dir{color:#2b2300}
+.cal td.free-cell{cursor:copy}
+.cal td.free-cell:hover{background:light-dark(#f2c20022,#f2c2001a)}
+.pf select,.pf input[type=text],.pf input[type=tel],.pf input[type=email],.pf textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
+.pf .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.pf .own{display:grid;gap:10px}
+.pf .seg{display:flex;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px}
+.pf .seg label{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:9px;color:var(--ink);cursor:pointer}
+.pf .seg label:has(input:checked){background:var(--panel);box-shadow:0 1px 3px #0003}
+.pf .seg input{accent-color:var(--acc)}
+.danger{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.danger .btn{color:light-dark(#a32020,#ff9a9a)}
+.danger .btn.warn{background:#e03030;color:#fff;border-color:#e03030}

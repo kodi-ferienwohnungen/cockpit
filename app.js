@@ -14,7 +14,7 @@ const fmt = (d, o) => d.toLocaleDateString("de-DE", o);
 const fmtS = (s) => fmt(parse(s), { weekday: "short", day: "numeric", month: "numeric" });
 const eur = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const short = (n) => String(n || "").split("/").pop().trim();
-const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Direkt / andere", blk: "Gesperrt" };
+const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 
@@ -135,7 +135,7 @@ function cal(B, flats) {
     const cells = days.map((d, i) => {
       const n = off + i;
       const b = mine.find((b) => diff(b.arrival) === n || (i === 0 && diff(b.arrival) < n && diff(b.departure) > n));
-      if (!b) return "<td></td>";
+      if (!b) return `<td class="free-cell" data-f="${esc(f.id)}" data-n="${n}"></td>`;
       const a = diff(b.arrival), len = diff(b.departure) - Math.max(a, off), left = a < off ? 0 : 50, w = len * 100 + (a < off ? 50 : 0);
       const tip = `${b["guest-name"] || "Gesperrt"} · ${b.channel?.name || ""} · ${fmtS(b.arrival)} bis ${fmtS(b.departure)}`;
       return `<td><span class="bar ${chan(b)}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(b["is-blocked-booking"] ? "Gesperrt" : b["guest-name"])}</span></td>`;
@@ -167,6 +167,7 @@ async function loadRates(days, flats) {
 $("cal").addEventListener("click", (e) => {
   const bar = e.target.closest(".bar[data-b]"); if (bar) return showBooking(Number(bar.dataset.b));
   const pb = e.target.closest(".pb"); if (pb) return showPrice(Number(pb.dataset.f), pb.dataset.d);
+  const fc = e.target.closest(".free-cell"); if (fc) { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
 });
 $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
 function showBooking(id) {
@@ -178,11 +179,63 @@ function showBooking(id) {
     ${line("Nächte", nights(b))}${blk ? "" : line("Gäste", `${b.adults || 0} Erwachsene${b.children ? ", " + b.children + " Kinder" : ""}`)}
     ${blk ? "" : line("Preis", b.price ? eur(b.price) + (b["price-paid"] === "Yes" ? " (bezahlt)" : "") : "")}${line("Telefon", b.phone)}${line("E-Mail", b.email)}${line("Buchungsnr.", b["reference-id"] || b.id)}
     ${b.notice ? `<div class="note">${esc(b.notice)}</div>` : ""}
-    <div class="dlg-act">${tel ? `<a class="btn pri" href="tel:${esc(tel)}">Anrufen</a>` : ""}${blk ? "" : `<button type="button" class="btn pri" id="dlg-chat">Chat öffnen</button>`}${b.email && !/guest\.(airbnb|booking)/.test(b.email) ? `<a class="btn" href="mailto:${esc(b.email)}">E-Mail</a>` : ""}<button type="button" class="btn" data-close>Schließen</button></div>`;
+    <div class="dlg-act">${tel ? `<a class="btn pri" href="tel:${esc(tel)}">Anrufen</a>` : ""}${blk ? "" : `<button type="button" class="btn pri" id="dlg-chat">Chat öffnen</button>`}${b.email && !/guest\.(airbnb|booking)/.test(b.email) ? `<a class="btn" href="mailto:${esc(b.email)}">E-Mail</a>` : ""}<button type="button" class="btn" data-close>Schließen</button></div>
+    ${chan(b) === "dir" || blk ? `<div class="danger"><button type="button" class="btn" id="dlg-cancel">${blk ? "Sperre aufheben" : "Buchung stornieren"}</button><p class="msg" id="dlg-msg"></p></div>` : ""}`;
+  const x = $("dlg-body").querySelector("#dlg-cancel");
+  if (x) x.addEventListener("click", async () => {
+    if (!x.dataset.sure) { x.dataset.sure = "1"; x.textContent = blk ? "Wirklich aufheben? Nochmal tippen" : "Wirklich stornieren? Nochmal tippen"; x.classList.add("warn"); return; }
+    x.disabled = true; $("dlg-msg").textContent = "Wird in Smoobu storniert …";
+    try { await api("?action=cancel", { method: "POST", body: JSON.stringify({ id: b.id }) }); $("dlg").close(); await load(); }
+    catch (err) { $("dlg-msg").textContent = err.message; x.disabled = false; }
+  });
   const c = $("dlg-body").querySelector("#dlg-chat");
   if (c) c.addEventListener("click", () => { $("dlg").close(); location.hash = "posteingang"; openConv(b.id, b["guest-name"], b.apartment?.name); });
   $("dlg").showModal();
 }
+// Eigene Buchung oder Sperre eintragen
+const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function showNew(fid, date) {
+  const flats = data.apartments, start = date || isoD(D0), end = isoD(new Date(parse(start).getTime() + 2 * 864e5));
+  $("dlg-body").innerHTML = `<h2>Eintragen</h2><p class="sub">Eigene Buchungen erscheinen gelb, Sperren grau. Beides blockiert die Wohnung automatisch auch bei Airbnb und Booking.com.</p>
+    <form id="new-form" class="pf">
+      <div class="seg"><label><input type="radio" name="kind" value="own" checked> Eigene Buchung</label><label><input type="radio" name="kind" value="block"> Nur sperren</label></div>
+      <label>Wohnung <select id="nf-apt">${flats.map((f) => `<option value="${esc(f.id)}"${f.id === fid ? " selected" : ""}>${esc(short(f.name))}</option>`).join("")}</select></label>
+      <div class="two"><label>Anreise <input type="date" id="nf-from" value="${esc(start)}" required></label><label>Abreise <input type="date" id="nf-to" value="${esc(end)}" required></label></div>
+      <div class="own">
+        <div class="two"><label>Vorname <input type="text" id="nf-first" autocomplete="off"></label><label>Nachname <input type="text" id="nf-last" autocomplete="off"></label></div>
+        <div class="two"><label>Erwachsene <input type="number" id="nf-ad" min="1" max="20" value="2"></label><label>Kinder <input type="number" id="nf-ch" min="0" max="20" value="0"></label></div>
+        <div class="two"><label>Preis gesamt (€) <input type="number" id="nf-price" min="0" step="1"></label><label class="chkl"><input type="checkbox" id="nf-paid"> schon bezahlt</label></div>
+        <div class="two"><label>Telefon <input type="tel" id="nf-phone"></label><label>E-Mail <input type="email" id="nf-mail"></label></div>
+      </div>
+      <label>Notiz <textarea id="nf-note" rows="3" placeholder="z. B. Freunde, Schlüssel liegt bereit"></textarea></label>
+      <div class="dlg-act"><button class="btn pri" type="submit">Eintragen</button><button type="button" class="btn" data-close>Abbrechen</button></div>
+      <p class="msg" id="nf-msg"></p>
+    </form>`;
+  const form = $("new-form"), own = form.querySelector(".own");
+  form.addEventListener("change", () => { own.hidden = form.kind.value === "block"; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const block = form.kind.value === "block", from = $("nf-from").value, to = $("nf-to").value;
+    if (to <= from) { $("nf-msg").textContent = "Die Abreise muss nach der Anreise liegen."; return; }
+    if (!block && !$("nf-last").value.trim() && !$("nf-first").value.trim()) { $("nf-msg").textContent = "Bitte einen Namen eintragen."; return; }
+    const apt = Number($("nf-apt").value);
+    const clash = data.bookings.some((b) => b.type !== "cancellation" && b.apartment?.id === apt && b.arrival < to && b.departure > from);
+    if (clash) { $("nf-msg").textContent = "In diesem Zeitraum ist die Wohnung schon belegt."; return; }
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true; $("nf-msg").textContent = "Wird in Smoobu eingetragen …";
+    try {
+      await api("?action=book", { method: "POST", body: JSON.stringify({
+        kind: block ? "block" : "own", apartmentId: apt, arrival: from, departure: to,
+        firstName: $("nf-first").value, lastName: $("nf-last").value || (block ? "" : $("nf-first").value),
+        adults: Number($("nf-ad").value) || 0, children: Number($("nf-ch").value) || 0, price: Number($("nf-price").value) || 0, paid: $("nf-paid").checked,
+        phone: $("nf-phone").value, email: $("nf-mail").value, notice: $("nf-note").value,
+      }) });
+      $("dlg").close(); await load();
+    } catch (err) { $("nf-msg").textContent = "Nicht eingetragen: " + err.message; btn.disabled = false; }
+  });
+  $("dlg").showModal();
+}
+$("new-booking").addEventListener("click", () => showNew(data.apartments[0]?.id, null));
+
 // Preis ändern
 function showPrice(fid, date) {
   const f = data.apartments.find((x) => x.id === fid), r = rates[fid]?.[date] || {};

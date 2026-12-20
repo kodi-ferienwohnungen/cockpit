@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -59,10 +59,10 @@
 
   <section class="view" id="v-kalender">
     <div class="top">
-      <div><h1>Belegung</h1><p>Ein halbes Jahr, zum Wischen oder mit Zurück/Weiter. Buchung antippen für Details, Preis antippen zum Ändern.</p></div>
-      <div class="tools"><button class="btn" id="prev" type="button">Zurück</button><button class="btn" id="now" type="button">Heute</button><button class="btn" id="next-wk" type="button">Weiter</button></div>
+      <div><h1>Belegung</h1><p>Ein halbes Jahr, zum Wischen oder mit Zurück/Weiter. Buchung antippen für Details, freien Tag antippen zum Eintragen, Preis antippen zum Ändern.</p></div>
+      <div class="tools"><button class="btn pri" id="new-booking" type="button">+ Eintragen</button><button class="btn" id="prev" type="button">Zurück</button><button class="btn" id="now" type="button">Heute</button><button class="btn" id="next-wk" type="button">Weiter</button></div>
     </div>
-    <div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Direkt / andere</span><span><i class="dot blk"></i>Gesperrt</span></div>
+    <div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Eigene Buchung</span><span><i class="dot blk"></i>Gesperrt</span></div>
     <div class="cal"><table id="cal"></table></div>
   </section>
 
@@ -84,13 +84,13 @@
   <section class="view" id="v-umsatz">
     <div class="top"><div><h1 id="rev-title">Umsatz</h1><p>Buchungen mit Abreise in diesem Monat, nach Wohnung und Kanal</p></div></div>
     <div class="kpis" id="rev-kpis"></div>
-    <div class="card"><h2>Umsatz je Wohnung</h2><div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Direkt / andere</span></div><div class="bars" id="rev"></div></div>
+    <div class="card"><h2>Umsatz je Wohnung</h2><div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Eigene Buchung</span></div><div class="bars" id="rev"></div></div>
   </section>
 </main>
 </div>
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

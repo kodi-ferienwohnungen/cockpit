@@ -14,6 +14,10 @@ const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() +
 
 type B = Record<string, any>;
 
+// Smoobu-Kanäle dieses Kontos: eigene Buchungen ("Direct booking") und reine Sperren ("Blocked channel")
+const CH_DIRECT = 6118767, CH_BLOCKED = 6118757;
+const isDate = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
 async function allBookings(from: string, to: string) {
   const out: B[] = [];
   for (let page = 1; page < 20; page++) {
@@ -150,6 +154,41 @@ Deno.serve(async (req) => {
       const op: Record<string, unknown> = { dates: [from === (to ?? from) ? from : `${from}:${to}`], daily_price: p };
       if (minStay) op.min_length_of_stay = Math.max(1, Math.min(30, Number(minStay)));
       await smoobu("POST", "/api/rates", {}, { apartments: ids, operations: [op] });
+      return json({ ok: true });
+    }
+    // Eigene Buchung oder Sperre anlegen
+    if (action === "book" && req.method === "POST") {
+      const b = await req.json();
+      const apt = Number(b.apartmentId);
+      if (!apt || !isDate(b.arrival) || !isDate(b.departure) || b.departure <= b.arrival) return json({ error: "Bitte Wohnung, Anreise und Abreise (nach der Anreise) angeben" }, 400);
+      const block = b.kind === "block";
+      const body: Record<string, unknown> = {
+        arrivalDate: b.arrival, departureDate: b.departure, apartmentId: apt, channelId: block ? CH_BLOCKED : CH_DIRECT,
+        firstName: String(b.firstName ?? "").trim() || (block ? "Gesperrt" : ""), lastName: String(b.lastName ?? "").trim() || (block ? "Eigennutzung" : ""),
+        notice: String(b.notice ?? "").slice(0, 2000),
+      };
+      if (!block && !body.lastName) return json({ error: "Bitte einen Namen angeben" }, 400);
+      if (!block) {
+        if (b.adults) body.adults = Math.max(0, Math.min(20, Number(b.adults)));
+        if (b.children) body.children = Math.max(0, Math.min(20, Number(b.children)));
+        if (b.price) { body.price = Math.max(0, Number(b.price)); body.priceStatus = b.paid ? 1 : 0; }
+        if (b.email) body.email = String(b.email).trim();
+        if (b.phone) body.phone = String(b.phone).trim();
+        if (/^\d{1,2}:\d{2}$/.test(b.arrivalTime ?? "")) body.arrivalTime = b.arrivalTime.padStart(5, "0");
+        if (/^\d{1,2}:\d{2}$/.test(b.departureTime ?? "")) body.departureTime = b.departureTime.padStart(5, "0");
+        body.language = "de";
+      }
+      const r = await smoobu("POST", "/api/reservations", {}, body);
+      return json({ ok: true, id: r?.id });
+    }
+    // Eigene Buchung oder Sperre stornieren (nur Direktbuchungen und Sperren, nie Airbnb/Booking)
+    if (action === "cancel" && req.method === "POST") {
+      const { id } = await req.json();
+      if (!/^\d+$/.test(String(id))) return json({ error: "id fehlt" }, 400);
+      const r = await smoobu("GET", `/api/reservations/${id}`);
+      const ch = Number(r?.channel?.id);
+      if (ch !== CH_DIRECT && ch !== CH_BLOCKED && !r?.["is-blocked-booking"]) return json({ error: "Nur eigene Buchungen und Sperren können hier storniert werden. Airbnb- und Booking-Buchungen bitte dort stornieren." }, 400);
+      await smoobu("DELETE", `/api/reservations/${id}`);
       return json({ ok: true });
     }
     if (action === "send" && req.method === "POST") {
