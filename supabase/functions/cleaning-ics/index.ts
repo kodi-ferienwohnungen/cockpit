@@ -23,8 +23,8 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f]{20,}$/.test(t)) return new Response("not found", { status: 404 });
   const { data: c } = await admin.from("cleaners").select("id,name,active").eq("token", t).maybeSingle();
   if (!c || !c.active) return new Response("not found", { status: 404 });
-  const { data: asg } = await admin.from("cleaning_assignments").select("booking_id,note").eq("cleaner_id", c.id);
-  const mine = new Map((asg ?? []).map((a) => [Number(a.booking_id), a.note ?? ""]));
+  const { data: asg } = await admin.from("cleaning_assignments").select("booking_id,note,start_time").eq("cleaner_id", c.id);
+  const mine = new Map((asg ?? []).map((a) => [Number(a.booking_id), a]));
 
   const bookings: Record<string, any>[] = [];
   for (let page = 1; page < 10; page++) {
@@ -37,14 +37,15 @@ Deno.serve(async (req) => {
   const ev = real.filter((b) => mine.has(Number(b.id))).map((b) => {
     const next = real.filter((n) => n.apartment?.id === b.apartment?.id && n.arrival >= b.departure && n.id !== b.id).sort((x, y) => x.arrival.localeCompare(y.arrival))[0];
     const same = next?.arrival === b.departure;
-    const start = b["check-out"] || "10:00", end = same ? (next["check-in"] || "16:00") : "16:00";
+    const out = b["check-out"] || "10:00", start = mine.get(Number(b.id))?.start_time || out, end = same ? (next["check-in"] || "16:00") : "16:00";
+    const endT = end > start ? end : `${String(Math.min(23, Number(start.slice(0, 2)) + 3)).padStart(2, "0")}:${start.slice(3)}`;
     const guests = next ? (next.adults ?? 0) + (next.children ?? 0) : null;
     const desc = [
-      `Abreise bis ${start}`,
+      `Reinigung ab ${start}`, `Abreise der Gäste bis ${out}`,
       next ? (same ? `Neue Gäste heute ab ${next["check-in"] || "16:00"}` : `Nächste Anreise ${next.arrival.split("-").reverse().join(".")}`) + ` (${guests} Personen)` : "Danach keine Buchung",
-      mine.get(Number(b.id)) || "",
+      mine.get(Number(b.id))?.note || "",
     ].filter(Boolean).join("\n");
-    return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, end)}`,
+    return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, endT)}`,
       `SUMMARY:${esc(`${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`,
       // Erinnerung am Vorabend um 18 Uhr
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`Morgen: ${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)} ab ${start}`)}`, `TRIGGER;VALUE=DATE-TIME:${utc(prev(b.departure), "18:00")}`, "END:VALARM", "END:VEVENT"].join("\r\n");

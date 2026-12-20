@@ -167,7 +167,10 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .plan-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .plan-head h2{margin:0}
 .plan-head select,select.who{min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
-select.who{display:block;margin-top:8px;max-width:100%}
+.asg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+select.who{display:block;max-width:100%}
+.when{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px}
+.when input{min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
 select.who.none{border-color:#ff6b4a;color:light-dark(#b8391c,#ffab96)}
 .plan .t label{display:block;cursor:pointer}
 .dlg h3{margin:18px 0 6px;font-size:17px}

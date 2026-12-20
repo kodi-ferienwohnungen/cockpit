@@ -55,9 +55,9 @@ function cleaningPlan(bookings: B[]) {
 // Zuteilung der Reinigungskräfte an die Reinigungen hängen
 async function withAssignments(plan: ReturnType<typeof cleaningPlan>) {
   const ids = plan.map((c) => c.id);
-  const { data } = ids.length ? await admin.from("cleaning_assignments").select("booking_id,cleaner_id,note").in("booking_id", ids) : { data: [] };
+  const { data } = ids.length ? await admin.from("cleaning_assignments").select("booking_id,cleaner_id,note,start_time").in("booking_id", ids) : { data: [] };
   const m = new Map((data ?? []).map((a) => [Number(a.booking_id), a]));
-  return plan.map((c) => ({ ...c, cleanerId: m.get(Number(c.id))?.cleaner_id ?? null, cleanNote: m.get(Number(c.id))?.note ?? "" }));
+  return plan.map((c) => ({ ...c, cleanerId: m.get(Number(c.id))?.cleaner_id ?? null, cleanNote: m.get(Number(c.id))?.note ?? "", cleanStart: m.get(Number(c.id))?.start_time ?? null }));
 }
 
 Deno.serve(async (req) => {
@@ -129,7 +129,8 @@ Deno.serve(async (req) => {
       if (action === "assign" && req.method === "POST") {
         const bid = Number(body.booking_id);
         if (!bid) return json({ error: "booking_id fehlt" }, 400);
-        await admin.from("cleaning_assignments").upsert({ booking_id: bid, cleaner_id: body.cleaner_id ? Number(body.cleaner_id) : null, note: body.note ?? null, updated_at: new Date().toISOString() });
+        await admin.from("cleaning_assignments").upsert({ booking_id: bid, cleaner_id: body.cleaner_id ? Number(body.cleaner_id) : null, note: body.note ?? null,
+          ...("start_time" in body ? { start_time: /^\d{2}:\d{2}$/.test(String(body.start_time ?? "")) ? body.start_time : null } : {}), updated_at: new Date().toISOString() });
         return json({ ok: true });
       }
       return json({ error: "Unbekannte Aktion" }, 400);

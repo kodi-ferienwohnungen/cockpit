@@ -306,7 +306,7 @@ function renderPlan() {
     const head = c.date !== last ? `<h3 style="margin:18px 0 4px">${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</h3>` : "";
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
-    const who = team.length ? `<select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select>` : "";
+    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <input type="time" step="900" data-id="${esc(c.id)}" value="${esc(c.cleanStart || "")}" aria-label="Uhrzeit Reinigung"></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
     return `${head}<div class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t"><label for="clean-${esc(c.id)}">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></label>${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   // Abgehakte Reinigungen merken (nur auf diesem Gerät)
@@ -315,13 +315,14 @@ function renderPlan() {
 }
 $("plan-filter").addEventListener("change", renderPlan);
 $("plan").addEventListener("change", async (e) => {
-  const s = e.target.closest("select.who"); if (!s) return;
+  const s = e.target.closest("select.who, .when input"); if (!s) return;
   const c = data.cleaning.find((x) => String(x.id) === s.dataset.id); if (!c) return;
-  const before = c.cleanerId ?? null;
-  c.cleanerId = s.value ? Number(s.value) : null;
-  s.classList.toggle("none", !s.value); s.disabled = true;
-  try { await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId, note: c.cleanNote ?? null }) }); }
-  catch (err) { c.cleanerId = before; alertMsg("Zuteilung hat nicht geklappt: " + err.message); renderPlan(); }
+  const before = [c.cleanerId ?? null, c.cleanStart ?? null];
+  if (s.tagName === "SELECT") { c.cleanerId = s.value ? Number(s.value) : null; s.classList.toggle("none", !s.value); }
+  else c.cleanStart = s.value || null;
+  s.disabled = true;
+  try { await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId ?? null, start_time: c.cleanStart ?? null, note: c.cleanNote ?? null }) }); }
+  catch (err) { [c.cleanerId, c.cleanStart] = before; alertMsg("Speichern hat nicht geklappt: " + err.message); renderPlan(); }
   finally { s.disabled = false; }
 });
 function alertMsg(t) { $("team-msg").textContent = t; }
