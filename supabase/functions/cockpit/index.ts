@@ -149,6 +149,15 @@ Deno.serve(async (req) => {
       ]);
       return json({ role, apartments: ap?.apartments ?? [], bookings, threads, cleaning: await withAssignments(cleaningPlan(bookings)) });
     }
+    if (action === "revenue") {
+      const y = Number(url.searchParams.get("year"));
+      if (!(y >= 2015 && y <= 2100)) return json({ error: "year fehlt" }, 400);
+      const bookings = await allBookings(`${y}-01-01`, `${y}-12-31`);
+      const slim = bookings
+        .filter((b: any) => b.type !== "cancellation" && !b["is-blocked-booking"] && String(b.departure).startsWith(String(y)))
+        .map((b: any) => ({ id: b.id, arrival: b.arrival, departure: b.departure, price: b.price, apartment: { id: b.apartment?.id }, channel: { name: b.channel?.name } }));
+      return json({ year: y, bookings: slim });
+    }
     if (action === "messages") {
       const id = url.searchParams.get("booking");
       if (!id || !/^\d+$/.test(id)) return json({ error: "booking fehlt" }, 400);

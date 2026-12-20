@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 
@@ -94,8 +94,11 @@
   </section>
 
   <section class="view" id="v-umsatz">
-    <div class="top"><div><h1 id="rev-title">Umsatz</h1><p>Buchungen mit Abreise in diesem Monat, nach Wohnung und Kanal</p></div></div>
+    <div class="top"><div><h1 id="rev-title">Umsatz</h1><p>Buchungen mit Abreise im gewählten Monat, nach Wohnung und Kanal</p></div>
+      <div class="tools"><button type="button" class="btn" id="rev-prev" aria-label="Vorheriger Monat">‹ Zurück</button><button type="button" class="btn" id="rev-next" aria-label="Nächster Monat">Weiter ›</button></div></div>
+    <p class="sub" id="rev-note"></p>
     <div class="kpis" id="rev-kpis"></div>
+    <div class="card"><h2 id="rev-year-h">Jahresübersicht</h2><p class="sub">Tippe auf einen Monat, um ihn anzuzeigen.</p><div class="ybars" id="rev-year"></div></div>
     <div class="card"><h2>Umsatz je Wohnung</h2><div class="legend"><span><i class="dot air"></i>Airbnb</span><span><i class="dot bkg"></i>Booking.com</span><span><i class="dot dir"></i>Eigene Buchung</span></div><div class="bars" id="rev"></div></div>
   </section>
 </main>
@@ -103,6 +106,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

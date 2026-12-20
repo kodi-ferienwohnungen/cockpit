@@ -75,6 +75,7 @@ function show() {
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
   document.querySelectorAll("nav a").forEach((a) => { a.classList.toggle("on", a.dataset.v === v); a.hidden = !vs.includes(a.dataset.v); });
   if (v === "vorlagen" && role === "owner") loadTpl();
+  if (v === "umsatz" && role === "owner") loadRev(revY);
 }
 addEventListener("hashchange", show);
 
@@ -114,17 +115,50 @@ function render() {
     return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}" data-id="${esc(t.booking?.id)}"><b><i class="dot ${b ? chan(b) : "dir"}"></i>${esc(t.booking?.guest_name)}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
   }).join("") || '<p class="empty" style="padding:16px">Keine Unterhaltungen.</p>';
 
-  // Umsatz: Buchungen mit Abreise im laufenden Monat
-  const m = D0.getMonth(), y = D0.getFullYear();
-  $("rev-title").textContent = "Umsatz " + fmt(D0, { month: "long", year: "numeric" });
-  const inM = real.filter((b) => { const d = parse(b.departure); return d.getMonth() === m && d.getFullYear() === y; });
-  const rev = flats.map((f) => { const r = { air: 0, bkg: 0, dir: 0 }; inM.filter((b) => b.apartment?.id === f.id).forEach((b) => r[chan(b)] += Number(b.price) || 0); return [short(f.name), r]; });
-  const sum = (r) => r.air + r.bkg + r.dir, tot = rev.reduce((s, [, r]) => s + sum(r), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
-  const by = (k) => rev.reduce((s, [, r]) => s + r[k], 0);
-  $("rev-kpis").innerHTML = [[eur(tot), "Umsatz gesamt", 1], [eur(by("air")), "über Airbnb"], [eur(by("bkg")), "über Booking.com"], [eur(by("dir")), "direkt / andere"]]
-    .map((k) => `<div class="kpi${k[2] ? " hot" : ""}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join("");
-  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((k) => `<i class="${k}" style="width:${(r[k] / max) * 100}%" title="${esc(CH[k] + ": " + eur(r[k]))}"></i>`).join("")}</div><b>${esc(eur(sum(r)))}</b></div>`).join("");
+  // Umsatz
+  revFlats = flats;
+  if (!revData[revY]) revData[revY] = real.filter((b) => parse(b.departure).getFullYear() === revY);
+  renderRev();
 }
+
+// ---------- Umsatz (Monat wählbar, Jahresübersicht) ----------
+let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [];
+const revData = {}, revLoaded = {};
+async function loadRev(y) {
+  if (revLoaded[y]) return;
+  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revLoaded[y] = true; renderRev(); }
+  catch (e) { $("rev-note").textContent = "Umsatz konnte nicht geladen werden: " + e.message; }
+}
+function renderRev() {
+  if (!$("rev-kpis")) return;
+  const all = revData[revY], d = new Date(revY, revM, 1);
+  $("rev-title").textContent = "Umsatz " + fmt(d, { month: "long", year: "numeric" });
+  $("rev-note").textContent = revLoaded[revY] ? "" : "Lade Buchungen für " + revY + " …";
+  $("rev-next").disabled = revY > D0.getFullYear() + 1;
+  if (!all) { $("rev-kpis").innerHTML = ""; $("rev").innerHTML = ""; $("rev-year").innerHTML = ""; return; }
+  const z = () => ({ air: 0, bkg: 0, dir: 0 }), sum = (r) => r.air + r.bkg + r.dir;
+  const months = [...Array(12)].map(z);
+  all.forEach((b) => { const k = chan(b); if (k !== "blk") months[parse(b.departure).getMonth()][k] += Number(b.price) || 0; });
+  const inM = all.filter((b) => parse(b.departure).getMonth() === revM);
+  const rev = revFlats.map((f) => { const r = z(); inM.filter((b) => b.apartment?.id === f.id).forEach((b) => { const k = chan(b); if (k !== "blk") r[k] += Number(b.price) || 0; }); return [short(f.name), r]; });
+  const tot = sum(months[revM]), yt = months.reduce((s, r) => s + sum(r), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
+  const k = months[revM], nts = inM.reduce((s, b) => s + nights(b), 0);
+  $("rev-kpis").innerHTML = [[eur(tot), "Umsatz " + fmt(d, { month: "long" }), 1], [eur(k.air), "über Airbnb"], [eur(k.bkg), "über Booking.com"], [eur(k.dir), "direkt / andere"], [nts, "gebuchte Nächte"], [eur(yt), "Jahr " + revY + " gesamt"]]
+    .map((x) => `<div class="kpi${x[2] ? " hot" : ""}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
+  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b>${esc(eur(sum(r)))}</b></div>`).join("");
+  const mx = Math.max(1, ...months.map(sum));
+  $("rev-year-h").textContent = "Jahresübersicht " + revY;
+  $("rev-year").innerHTML = months.map((r, i) => `<button type="button" class="ym${i === revM ? " on" : ""}" data-m="${i}" title="${esc(fmt(new Date(revY, i, 1), { month: "long" }) + ": " + eur(sum(r)))}"><span class="yv">${sum(r) ? esc(eur(sum(r)).replace(/\s?€/, "")) : ""}</span><span class="col">${["dir", "bkg", "air"].map((c) => `<i class="${c}" style="height:${(r[c] / mx) * 100}%"></i>`).join("")}</span><span class="yl">${esc(fmt(new Date(revY, i, 1), { month: "short" }).replace(".", ""))}</span></button>`).join("");
+}
+function revGo(dm) {
+  let m = revM + dm, y = revY;
+  if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+  revM = m; if (y !== revY) { revY = y; }
+  renderRev(); loadRev(revY);
+}
+$("rev-prev").addEventListener("click", () => revGo(-1));
+$("rev-next").addEventListener("click", () => revGo(1));
+$("rev-year").addEventListener("click", (e) => { const b = e.target.closest(".ym"); if (b) { revM = Number(b.dataset.m); renderRev(); } });
 
 function cal(B, flats) {
   B = B || data.bookings.filter((b) => b.type !== "cancellation"); flats = flats || data.apartments;

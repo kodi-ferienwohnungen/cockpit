@@ -213,3 +213,13 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .selbar{border-color:var(--acc)}
 .btn:hover{background:var(--bg)}.btn.pri:hover{background:#136652}
 .err{color:light-dark(#b3261e,#ff8a80)}
+/* Umsatz Jahresübersicht */
+.ybars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end}
+.ym{display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:none;padding:6px 2px;border-radius:10px;color:var(--mute)}
+.ym:hover{background:var(--bg)}
+.ym.on{background:var(--acc-soft);color:var(--acc-ink);font-weight:600}
+.ym .col{display:flex;flex-direction:column;justify-content:flex-end;width:70%;max-width:34px;height:140px;border-radius:6px;overflow:hidden;background:light-dark(#f0ece4,#222b27)}
+.ym .col i{display:block;width:100%}
+.ym .yv{font-size:11px;min-height:15px;white-space:nowrap}
+.ym .yl{font-size:13px}
+@media(max-width:600px){.ybars{gap:2px}.ym .yv{display:none}.ym .col{height:110px;width:80%}}
