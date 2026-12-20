@@ -104,7 +104,7 @@ function render() {
   // Posteingang
   $("unread").textContent = unread || ""; $("unread").style.display = unread ? "" : "none";
   const th = (data.threads?.threads ?? []).slice().sort((a, b) => String(b.latest_message?.created_at || "").localeCompare(String(a.latest_message?.created_at || "")));
-  const when = (t) => { const d = new Date(String(t.latest_message?.created_at || "").replace(" ", "T")); if (isNaN(d)) return ""; return diff(d.toISOString().slice(0, 10)) === 0 && d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }); };
+  const when = (t) => { const d = new Date(String(t.latest_message?.created_at || "").replace(" ", "T")); if (isNaN(d)) return ""; return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }); };
   $("threads").innerHTML = th.map((t) => {
     const b = B.find((x) => x.id === t.booking?.id);
     return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}" data-id="${esc(t.booking?.id)}"><b><i class="dot ${b ? chan(b) : "dir"}"></i>${esc(t.booking?.guest_name)}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
