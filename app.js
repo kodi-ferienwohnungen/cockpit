@@ -123,10 +123,10 @@ function render() {
 
 // ---------- Umsatz (Monat wählbar, Jahresübersicht) ----------
 let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [], smoobuM = null, cleanC = null;
-const revData = {}, revLoaded = {};
+const revData = {}, revLoaded = {}, revStays = {};
 async function loadRev(y) {
   if (revLoaded[y]) return;
-  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revLoaded[y] = true; smoobuM = r.smoobuMonthly; cleanC = r.cleaningCost; renderRev(); }
+  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revStays[y] = r.stays; revLoaded[y] = true; smoobuM = r.smoobuMonthly; cleanC = r.cleaningCost; renderRev(); }
   catch (e) { $("rev-note").textContent = "Umsatz konnte nicht geladen werden: " + e.message; }
 }
 function renderRev() {
@@ -143,17 +143,24 @@ function renderRev() {
   all.forEach((b) => add(months[parse(b.departure).getMonth()], b));
   const netM = (i) => sum(months[i]) - fee(months[i]) - (sum(months[i]) || past(i) ? sm : 0);
   const inM = all.filter((b) => parse(b.departure).getMonth() === revM);
-  const rev = revFlats.map((f) => { const r = z(); inM.filter((b) => b.apartment?.id === f.id).forEach((b) => add(r, b)); return [short(f.name), r]; });
+  const rev = revFlats.map((f) => { const r = z(); r.id = f.id; inM.filter((b) => b.apartment?.id === f.id).forEach((b) => add(r, b)); return [short(f.name), r]; });
+  // Auslastung: gebuchte Nächte im Monat / Tage im Monat (je Wohnung)
+  const stays = revStays[revY] || all.map((b) => ({ a: b.apartment?.id, from: b.arrival, to: b.departure }));
+  const dim = (i) => new Date(revY, i + 1, 0).getDate();
+  const occN = (i, aid) => { const s = new Date(revY, i, 1), e = new Date(revY, i + 1, 1); return stays.filter((x) => aid == null || x.a === aid).reduce((n, x) => n + Math.max(0, Math.round((Math.min(e, parse(x.to)) - Math.max(s, parse(x.from))) / 864e5)), 0); };
+  const pct = (n, d) => Math.round((100 * n) / Math.max(1, d)) + " %";
+  const nf = Math.max(1, revFlats.length), occM = (i) => pct(occN(i), dim(i) * nf);
+  const yDays = [...Array(12)].reduce((s, _, i) => s + dim(i), 0), yOcc = pct([...Array(12)].reduce((s, _, i) => s + occN(i), 0), yDays * nf);
   const k = months[revM], tot = sum(k), nts = inM.reduce((s, b) => s + nights(b), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
   const yNet = months.reduce((s, _, i) => s + (sum(months[i]) ? netM(i) : 0), 0), yGross = months.reduce((s, r) => s + sum(r), 0);
-  $("rev-kpis").innerHTML = [[eur(netM(revM)), "Ergebnis " + fmt(d, { month: "long" }) + " nach Abgaben", 1], [eur(tot), "Umsatz brutto"], ["− " + eur(k.fa), "Airbnb-Gebühr"], ["− " + eur(k.fb), "Booking.com-Provision"], [`− ${eur(k.n * cc)}`, `${k.n} Reinigungen à ${eur(cc)}`], ["− " + eur(sm), "Smoobu"], [nts, "gebuchte Nächte"]]
+  $("rev-kpis").innerHTML = [[eur(netM(revM)), "Ergebnis " + fmt(d, { month: "long" }) + " nach Abgaben", 1], [eur(tot), "Umsatz brutto"], ["− " + eur(k.fa), "Airbnb-Gebühr"], ["− " + eur(k.fb), "Booking.com-Provision"], [`− ${eur(k.n * cc)}`, `${k.n} Reinigungen à ${eur(cc)}`], ["− " + eur(sm), "Smoobu"], [occM(revM), "Auslastung (" + occN(revM) + " von " + dim(revM) * nf + " Nächten)"]]
     .map((x) => `<div class="kpi${x[2] ? " hot" : ""}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
   $("rev-sm").value = smoobuM ?? ""; $("rev-cc").value = cleanC ?? "";
-  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b title="Ergebnis nach Gebühren und Reinigungen (Smoobu anteilig)">${esc(eur(sum(r) - fee(r) - sm / Math.max(1, revFlats.length)))}<small>${esc(eur(sum(r)))} brutto · ${r.n} Reinig.</small></b></div>`).join("");
+  $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b title="Ergebnis nach Gebühren und Reinigungen (Smoobu anteilig)">${esc(eur(sum(r) - fee(r) - sm / Math.max(1, revFlats.length)))}<small>${esc(eur(sum(r)))} brutto · ${r.n} Reinig. · ${esc(pct(occN(revM, r.id), dim(revM)))} belegt</small></b></div>`).join("");
   const mx = Math.max(1, ...months.map(sum));
   $("rev-year-h").textContent = "Jahresübersicht " + revY;
-  $("rev-year-sub").textContent = `Brutto ${eur(yGross)} · ${months.reduce((s, r) => s + r.n, 0)} Reinigungen · nach Abgaben ${eur(yNet)}. Zahlen über den Balken: Ergebnis nach Abgaben. Tippe auf einen Monat, um ihn anzuzeigen.`;
-  $("rev-year").innerHTML = months.map((r, i) => `<button type="button" class="ym${i === revM ? " on" : ""}" data-m="${i}" title="${esc(fmt(new Date(revY, i, 1), { month: "long" }) + ": " + eur(sum(r)) + " brutto, " + eur(netM(i)) + " nach Abgaben")}"><span class="yv">${sum(r) ? esc(eur(netM(i)).replace(/\s?€/, "")) : ""}</span><span class="col">${["dir", "bkg", "air"].map((c) => `<i class="${c}" style="height:${(r[c] / mx) * 100}%"></i>`).join("")}</span><span class="yl">${esc(fmt(new Date(revY, i, 1), { month: "short" }).replace(".", ""))}</span></button>`).join("");
+  $("rev-year-sub").textContent = `Brutto ${eur(yGross)} · ${months.reduce((s, r) => s + r.n, 0)} Reinigungen · Auslastung ${yOcc} · nach Abgaben ${eur(yNet)}. Zahlen über den Balken: Ergebnis nach Abgaben. Tippe auf einen Monat, um ihn anzuzeigen.`;
+  $("rev-year").innerHTML = months.map((r, i) => `<button type="button" class="ym${i === revM ? " on" : ""}" data-m="${i}" title="${esc(fmt(new Date(revY, i, 1), { month: "long" }) + ": " + eur(sum(r)) + " brutto, " + eur(netM(i)) + " nach Abgaben")}"><span class="yv">${sum(r) ? esc(eur(netM(i)).replace(/\s?€/, "")) : ""}</span><span class="col">${["dir", "bkg", "air"].map((c) => `<i class="${c}" style="height:${(r[c] / mx) * 100}%"></i>`).join("")}</span><span class="yl">${esc(fmt(new Date(revY, i, 1), { month: "short" }).replace(".", ""))}</span><span class="yo">${sum(r) || occN(i) ? esc(occM(i)) : ""}</span></button>`).join("");
 }
 $("rev-sm-form").addEventListener("submit", async (e) => {
   e.preventDefault();

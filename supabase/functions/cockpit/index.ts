@@ -158,7 +158,9 @@ Deno.serve(async (req) => {
         .map((b: any) => ({ id: b.id, arrival: b.arrival, departure: b.departure, price: b.price, "commission-included": b["commission-included"], apartment: { id: b.apartment?.id }, channel: { name: b.channel?.name } }));
       const { data: st } = await admin.from("app_config").select("key,value").in("key", ["smoobu_monthly", "cleaning_cost"]);
       const cv = (k: string) => Number((st ?? []).find((r) => r.key === k)?.value ?? 0) || 0;
-      return json({ year: y, bookings: slim, smoobuMonthly: cv("smoobu_monthly"), cleaningCost: cv("cleaning_cost") });
+      // Aufenthalte, die das Jahr berühren (für die Auslastung, auch über den Jahreswechsel)
+      const stays = bookings.filter((b: any) => b.type !== "cancellation" && !b["is-blocked-booking"]).map((b: any) => ({ a: b.apartment?.id, from: b.arrival, to: b.departure }));
+      return json({ year: y, bookings: slim, stays, smoobuMonthly: cv("smoobu_monthly"), cleaningCost: cv("cleaning_cost") });
     }
     // Einstellung: monatliche Smoobu-Kosten (für das Ergebnis im Umsatz)
     if (action === "setting" && req.method === "POST") {

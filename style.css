@@ -228,3 +228,6 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .sm-form{grid-template-columns:minmax(0,240px) minmax(0,240px) auto;align-items:end;display:grid}
 .sm-form input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px}
 @media(max-width:600px){.sm-form{grid-template-columns:1fr}}
+.ym .yo{font-size:11px;min-height:15px}
+.br{grid-template-columns:110px minmax(0,1fr) 150px}
+@media(max-width:600px){.br{grid-template-columns:80px minmax(0,1fr) 110px}}
