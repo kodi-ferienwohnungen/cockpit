@@ -135,3 +135,6 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .pf label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
 .pf input[type=date],.pf input[type=number]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px}
 .pf .chkl{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.dlg{position:fixed;padding-top:26px}
+.dlg .x{position:sticky;top:0;float:right;margin:-14px -8px 0 8px;width:40px;height:40px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:24px;line-height:1;z-index:2}
+.dlg .x:hover{background:var(--bg)}
