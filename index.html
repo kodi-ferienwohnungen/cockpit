@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 
@@ -53,6 +53,7 @@
   <section class="view" id="v-heute">
     <div class="top"><div><h1 id="hello">Heute</h1><p id="today-sub"></p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
     <div class="kpis" id="kpis"></div>
+    <div class="card hints-card" id="hints-card" hidden><h2>⚠️ Besondere Hinweise</h2><div id="hints"></div></div>
     <div class="grid2">
       <div class="card"><h2>An- und Abreisen heute</h2><div id="moves"></div></div>
       <div class="card"><h2>Nächste Anreisen</h2><div id="next"></div></div>
@@ -108,6 +109,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

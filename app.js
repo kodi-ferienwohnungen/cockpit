@@ -17,6 +17,7 @@ const short = (n) => String(n || "").split("/").pop().trim();
 const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
+const noteOf = (id) => (data?.notes || []).find((n) => Number(n.booking_id) === Number(id))?.note || "";
 
 let data = null, role = null, off = -14, cur = null, rates = {}, team = [];
 
@@ -98,10 +99,13 @@ function render() {
   $("today-sub").textContent = `${arr.length} Anreisen, ${dep.length} Abreisen`;
   $("kpis").innerHTML = [[unread, "Unterhaltungen mit neuen Nachrichten (24 Std.)", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
     .map((k) => `<div class="kpi${k[2] ? " hot" : ""}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join("");
-  const row = (b, k, t) => `<div class="row clk" data-b="${esc(b.id)}" role="button" tabindex="0"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small></div><span class="tag ${k}">${esc(t)}</span></div>`;
+  const row = (b, k, t) => `<div class="row clk" data-b="${esc(b.id)}" role="button" tabindex="0"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small>${noteOf(b.id) ? `<span class="hint">⚠️ ${esc(noteOf(b.id))}</span>` : ""}</div><span class="tag ${k}">${esc(t)}</span></div>`;
   $("moves").innerHTML = [...dep.map((b) => row(b, "out", "Abreise " + (b["check-out"] || ""))), ...arr.map((b) => row(b, "in", "Anreise " + (b["check-in"] || "")))].join("") || '<p class="empty">Heute keine An- oder Abreisen.</p>';
   const nx = real.filter((b) => diff(b.arrival) > 0).sort((a, b) => a.arrival.localeCompare(b.arrival)).slice(0, 6);
   $("next").innerHTML = nx.map((b) => row(b, "in", fmtS(b.arrival))).join("") || '<p class="empty">Keine kommenden Anreisen.</p>';
+  const hs = real.filter((b) => noteOf(b.id) && diff(b.departure) >= 0).sort((a, b) => a.arrival.localeCompare(b.arrival));
+  $("hints-card").hidden = !hs.length;
+  $("hints").innerHTML = hs.map((b) => row(b, diff(b.arrival) <= 0 ? "out" : "in", diff(b.arrival) > 0 ? "Anreise " + fmtS(b.arrival) : "im Haus")).join("");
 
   // Kalender
   cal(B, flats);
@@ -228,7 +232,7 @@ $("cal").addEventListener("click", (e) => {
   const fc = e.target.closest(".free-cell"); if (fc) { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
 });
 $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
-["moves", "next"].forEach((id) => {
+["moves", "next", "hints"].forEach((id) => {
   $(id).addEventListener("click", (e) => { const r = e.target.closest(".row[data-b]"); if (r) showBooking(Number(r.dataset.b)); });
   $(id).addEventListener("keydown", (e) => { const r = e.target.closest(".row[data-b]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(r.dataset.b)); } });
 });
@@ -241,6 +245,7 @@ function showBooking(id) {
     ${line("Nächte", nights(b))}${blk ? "" : line("Gäste", `${b.adults || 0} Erwachsene${b.children ? ", " + b.children + " Kinder" : ""}`)}
     ${blk ? "" : line("Preis", b.price ? eur(b.price) + (b["price-paid"] === "Yes" ? " (bezahlt)" : "") : "")}${line("Telefon", b.phone)}${line("E-Mail", b.email)}${line("Buchungsnr.", b["reference-id"] || b.id)}
     ${b.notice ? `<div class="note">${esc(b.notice)}</div>` : ""}
+    ${blk ? "" : `<div class="hint-edit"><label for="dlg-note">Besonderer Hinweis <small>geht sofort per Push an die Putzfirma und am Tag vor der Anreise nochmal an euch beide</small></label><textarea id="dlg-note" rows="3" maxlength="1000" placeholder="z. B. Babybett aufbauen, Gäste reisen mit Hund an, Geburtstag …">${esc(noteOf(b.id))}</textarea><div class="tools"><button type="button" class="btn pri" id="dlg-note-save">Hinweis speichern</button><span class="msg" id="dlg-note-msg"></span></div></div>`}
     <div class="dlg-act">${tel ? `<a class="btn pri" href="tel:${esc(tel)}">Anrufen</a>` : ""}${blk ? "" : `<button type="button" class="btn pri" id="dlg-chat">Chat öffnen</button>`}${b.email && !/guest\.(airbnb|booking)/.test(b.email) ? `<a class="btn" href="mailto:${esc(b.email)}">E-Mail</a>` : ""}<button type="button" class="btn" data-close>Schließen</button></div>
     ${chan(b) === "dir" || blk ? `<div class="danger"><button type="button" class="btn" id="dlg-cancel">${blk ? "Sperre aufheben" : "Buchung stornieren"}</button><p class="msg" id="dlg-msg"></p></div>` : ""}`;
   const x = $("dlg-body").querySelector("#dlg-cancel");
@@ -249,6 +254,19 @@ function showBooking(id) {
     x.disabled = true; $("dlg-msg").textContent = "Wird in Smoobu storniert …";
     try { await api("?action=cancel", { method: "POST", body: JSON.stringify({ id: b.id }) }); $("dlg").close(); await load(); }
     catch (err) { $("dlg-msg").textContent = err.message; x.disabled = false; }
+  });
+  const ns = $("dlg-body").querySelector("#dlg-note-save");
+  if (ns) ns.addEventListener("click", async () => {
+    const note = $("dlg-note").value.trim();
+    ns.disabled = true; $("dlg-note-msg").textContent = "Speichere …";
+    try {
+      await api("?action=note_save", { method: "POST", body: JSON.stringify({ booking_id: b.id, note }) });
+      data.notes = (data.notes || []).filter((n) => Number(n.booking_id) !== b.id);
+      if (note) data.notes.push({ booking_id: b.id, note });
+      $("dlg-note-msg").textContent = note ? "Gespeichert. Die Putzfirma ist informiert." : "Hinweis entfernt.";
+      render();
+    } catch (err) { $("dlg-note-msg").textContent = "Das hat nicht geklappt: " + err.message; }
+    finally { ns.disabled = false; }
   });
   const c = $("dlg-body").querySelector("#dlg-chat");
   if (c) c.addEventListener("click", () => { $("dlg").close(); location.hash = "posteingang"; openConv(b.id, b["guest-name"], b.apartment?.name); });
@@ -367,7 +385,7 @@ function renderPlan() {
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
     const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <input type="time" step="900" data-id="${esc(c.id)}" value="${esc(c.cleanStart || "")}" aria-label="Uhrzeit Reinigung"></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
-    return `${head}<div class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t"><label for="clean-${esc(c.id)}">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></label>${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
+    return `${head}<div class="row"><input type="checkbox" class="chk" id="clean-${esc(c.id)}"><div class="t"><label for="clean-${esc(c.id)}">${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></label>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   // Abgehakte Reinigungen merken (nur auf diesem Gerät)
   let done = {}; try { done = JSON.parse(localStorage.getItem("kodi-clean") || "{}"); } catch {}

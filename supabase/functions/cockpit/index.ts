@@ -39,6 +39,7 @@ function cleaningPlan(bookings: B[]) {
         .sort((x, y) => x.arrival.localeCompare(y.arrival))[0];
       return {
         id: b.id,
+        nextId: next?.id ?? null,
         apartment: b.apartment?.name,
         apartmentId: b.apartment?.id,
         date: b.departure,
@@ -57,7 +58,12 @@ async function withAssignments(plan: ReturnType<typeof cleaningPlan>) {
   const ids = plan.map((c) => c.id);
   const { data } = ids.length ? await admin.from("cleaning_assignments").select("booking_id,cleaner_id,note,start_time").in("booking_id", ids) : { data: [] };
   const m = new Map((data ?? []).map((a) => [Number(a.booking_id), a]));
-  return plan.map((c) => ({ ...c, cleanerId: m.get(Number(c.id))?.cleaner_id ?? null, cleanNote: m.get(Number(c.id))?.note ?? "", cleanStart: m.get(Number(c.id))?.start_time ?? null }));
+  // Besondere Hinweise: zu den abreisenden und zu den nächsten Gästen
+  const nids = [...ids, ...plan.map((c) => c.nextId).filter(Boolean)];
+  const { data: notes } = nids.length ? await admin.from("booking_notes").select("booking_id,note").in("booking_id", nids) : { data: [] };
+  const nm = new Map((notes ?? []).map((n) => [Number(n.booking_id), n.note]));
+  return plan.map((c) => ({ ...c, cleanerId: m.get(Number(c.id))?.cleaner_id ?? null, cleanNote: m.get(Number(c.id))?.note ?? "", cleanStart: m.get(Number(c.id))?.start_time ?? null,
+    hint: nm.get(Number(c.id)) ?? null, nextHint: c.nextId ? nm.get(Number(c.nextId)) ?? null : null }));
 }
 
 Deno.serve(async (req) => {
@@ -147,7 +153,24 @@ Deno.serve(async (req) => {
         allBookings(day(-14), day(190)),
         smoobu("GET", "/api/threads", { page_size: "30" }),
       ]);
-      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, cleaning: await withAssignments(cleaningPlan(bookings)) });
+      const { data: notes } = await admin.from("booking_notes").select("booking_id,note,updated_at").gte("departure", day(-14));
+      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, notes: notes ?? [], cleaning: await withAssignments(cleaningPlan(bookings)) });
+    }
+    // Besonderer Hinweis zu einer Buchung: speichern, Putzfirma sofort per Push informieren
+    if (action === "note_save" && req.method === "POST") {
+      const { booking_id, note } = await req.json();
+      if (!/^\d+$/.test(String(booking_id))) return json({ error: "booking_id fehlt" }, 400);
+      const text = String(note ?? "").trim().slice(0, 1000);
+      if (!text) { await admin.from("booking_notes").delete().eq("booking_id", Number(booking_id)); return json({ ok: true, deleted: true }); }
+      const b = await smoobu("GET", `/api/reservations/${booking_id}`);
+      const { data: old } = await admin.from("booking_notes").select("note").eq("booking_id", Number(booking_id)).maybeSingle();
+      await admin.from("booking_notes").upsert({ booking_id: Number(booking_id), apartment: b?.apartment?.name ?? null, apartment_id: b?.apartment?.id ?? null, guest: b?.["guest-name"] ?? null,
+        arrival: b?.arrival ?? null, departure: b?.departure ?? null, note: text, updated_at: new Date().toISOString(), ...(old?.note !== text ? { reminded_at: null } : {}) });
+      if (old?.note !== text) {
+        const apt = String(b?.apartment?.name ?? "").split("/").pop()!.trim(), d = String(b?.arrival ?? "").split("-").reverse().join(".");
+        await notify(["cleaning"], `Hinweis ${apt}, Anreise ${d}`, text, "./#reinigung");
+      }
+      return json({ ok: true });
     }
     if (action === "revenue") {
       const y = Number(url.searchParams.get("year"));

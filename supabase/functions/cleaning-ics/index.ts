@@ -33,6 +33,8 @@ Deno.serve(async (req) => {
     if (page >= (r?.page_count ?? 1)) break;
   }
   const real = bookings.filter((b) => !b["is-blocked-booking"] && b.type !== "cancellation");
+  const { data: notes } = await admin.from("booking_notes").select("booking_id,note").gte("departure", day(-14));
+  const nm = new Map((notes ?? []).map((n) => [Number(n.booking_id), n.note]));
   const now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const ev = real.filter((b) => mine.has(Number(b.id))).map((b) => {
     const next = real.filter((n) => n.apartment?.id === b.apartment?.id && n.arrival >= b.departure && n.id !== b.id).sort((x, y) => x.arrival.localeCompare(y.arrival))[0];
@@ -44,9 +46,11 @@ Deno.serve(async (req) => {
       `Reinigung ab ${start}`, `Abreise der Gäste bis ${out}`,
       next ? (same ? `Neue Gäste heute ab ${next["check-in"] || "16:00"}` : `Nächste Anreise ${next.arrival.split("-").reverse().join(".")}`) + ` (${guests} Personen)` : "Danach keine Buchung",
       mine.get(Number(b.id))?.note || "",
+      nm.get(Number(b.id)) ? `Hinweis (abreisende Gäste): ${nm.get(Number(b.id))}` : "",
+      next && nm.get(Number(next.id)) ? `Hinweis (neue Gäste): ${nm.get(Number(next.id))}` : "",
     ].filter(Boolean).join("\n");
     return ["BEGIN:VEVENT", `UID:kodi-clean-${b.id}@kodi-cockpit`, `DTSTAMP:${now}`, `DTSTART:${utc(b.departure, start)}`, `DTEND:${utc(b.departure, endT)}`,
-      `SUMMARY:${esc(`${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`,
+      `SUMMARY:${esc(`${same ? "EILIG: " : ""}${nm.get(Number(b.id)) || (next && nm.get(Number(next.id))) ? "⚠️ " : ""}Reinigung ${short(b.apartment?.name)}`)}`, `DESCRIPTION:${esc(desc)}`, `LOCATION:${esc(String(b.apartment?.name ?? ""))}`,
       // Erinnerung am Vorabend um 18 Uhr
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`Morgen: ${same ? "EILIG: " : ""}Reinigung ${short(b.apartment?.name)} ab ${start}`)}`, `TRIGGER;VALUE=DATE-TIME:${utc(prev(b.departure), "18:00")}`, "END:VALARM", "END:VEVENT"].join("\r\n");
   });

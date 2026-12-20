@@ -232,3 +232,9 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .br{grid-template-columns:110px minmax(0,1fr) 150px}
 @media(max-width:600px){.br{grid-template-columns:80px minmax(0,1fr) 110px}}
 .row.clk{cursor:pointer;border-radius:10px;margin:0 -8px;padding-left:8px;padding-right:8px}.row.clk:hover{background:var(--bg)}
+.hint{display:block;margin-top:4px;padding:6px 10px;border-radius:8px;background:light-dark(#fff4dc,#3a3020);color:light-dark(#6b4a00,#ffd27a);font-size:14px;white-space:pre-wrap}
+.hint-edit{margin-top:14px;display:grid;gap:6px}
+.hint-edit label{font-weight:600;font-size:14px}.hint-edit label small{display:block;font-weight:400;color:var(--mute)}
+.hint-edit textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;resize:vertical}
+.hint-edit .tools{align-items:center}
+.hints-card{margin-bottom:16px;border-color:light-dark(#f0d48a,#5a4b1d)}
