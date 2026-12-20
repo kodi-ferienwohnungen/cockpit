@@ -62,6 +62,8 @@ async function handleMessage(d: Record<string, any>) {
   ]);
   const m = (msgs?.messages ?? []).find((x: any) => x.id === msgId) ?? (msgs?.messages ?? []).filter((x: any) => x.type === 1).pop();
   if (!m?.message) return;
+  // Für "ungelesen" im Posteingang merken
+  if (m.type === 1) await admin.from("guest_messages").upsert({ message_id: m.id, booking_id: Number(bookingId) });
   await notify(["owner"], `Neue Nachricht: ${b?.["guest-name"] ?? "Gast"}`, String(m.message).slice(0, 140), "./#posteingang");
 
   // Aktive automatische Antworten (z. B. WLAN) als Themen für die KI

@@ -238,3 +238,9 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .hint-edit textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;resize:vertical}
 .hint-edit .tools{align-items:center}
 .hints-card{margin-bottom:16px;border-color:light-dark(#f0d48a,#5a4b1d)}
+
+/* Ungelesene Unterhaltungen */
+.th.unread{background:var(--acc-soft)}
+.th.unread b{font-weight:800}
+.th.unread small{color:var(--ink);font-weight:600}
+.th .nbadge{background:var(--acc);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;letter-spacing:.02em}

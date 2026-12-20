@@ -94,10 +94,10 @@ function render() {
   // Heute
   const arr = real.filter((b) => diff(b.arrival) === 0), dep = real.filter((b) => diff(b.departure) === 0);
   const occ = flats.filter((f) => real.some((b) => b.apartment?.id === f.id && diff(b.arrival) <= 0 && diff(b.departure) > 0)).length;
-  const since = Date.now() - 864e5, unread = (data.threads?.threads ?? []).filter((t) => new Date(String(t.latest_message?.created_at || "").replace(" ", "T")) > since).length;
+  const unreadSet = new Set((data.unread ?? []).map(Number)), unread = (data.threads?.threads ?? []).filter((t) => unreadSet.has(t.booking?.id)).length;
   $("hello").textContent = "Heute, " + fmt(D0, { weekday: "long", day: "numeric", month: "long" });
   $("today-sub").textContent = `${arr.length} Anreisen, ${dep.length} Abreisen`;
-  $("kpis").innerHTML = [[unread, "Unterhaltungen mit neuen Nachrichten (24 Std.)", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
+  $("kpis").innerHTML = [[unread, unread === 1 ? "ungelesene Unterhaltung" : "ungelesene Unterhaltungen", unread > 0], [occ + " / " + flats.length, "Wohnungen belegt"], [arr.length, "Anreisen heute"], [dep.length, "Abreisen heute"]]
     .map((k) => `<div class="kpi${k[2] ? " hot" : ""}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join("");
   const row = (b, k, t) => `<div class="row clk" data-b="${esc(b.id)}" role="button" tabindex="0"><i class="dot ${chan(b)}"></i><div class="t">${esc(b["guest-name"])}<small>${esc(short(b.apartment?.name))} · ${esc(b.channel?.name)} · ${nights(b)} Nächte · ${(b.adults || 0) + (b.children || 0)} Pers.</small>${noteOf(b.id) ? `<span class="hint">⚠️ ${esc(noteOf(b.id))}</span>` : ""}</div><span class="tag ${k}">${esc(t)}</span></div>`;
   $("moves").innerHTML = [...dep.map((b) => row(b, "out", "Abreise " + (b["check-out"] || ""))), ...arr.map((b) => row(b, "in", "Anreise " + (b["check-in"] || "")))].join("") || '<p class="empty">Heute keine An- oder Abreisen.</p>';
@@ -116,7 +116,8 @@ function render() {
   const when = (t) => { const d = new Date(String(t.latest_message?.created_at || "").replace(" ", "T")); if (isNaN(d)) return ""; return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }); };
   $("threads").innerHTML = th.map((t) => {
     const b = B.find((x) => x.id === t.booking?.id);
-    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}" data-id="${esc(t.booking?.id)}"><b><i class="dot ${b ? chan(b) : "dir"}"></i>${esc(t.booking?.guest_name)}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
+    const nw = unreadSet.has(t.booking?.id);
+    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b><i class="dot ${b ? chan(b) : "dir"}"></i>${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
   }).join("") || '<p class="empty" style="padding:16px">Keine Unterhaltungen.</p>';
 
   // Umsatz
@@ -583,6 +584,7 @@ $("threads").addEventListener("click", (e) => {
 });
 async function openConv(id, name, apt) {
   cur = id;
+  if ((data.unread ?? []).includes(id)) { data.unread = data.unread.filter((x) => x !== id); render(); }
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", Number(x.dataset.id) === id));
   document.querySelector(".inbox").classList.add("open"); scrollTo(0, 0);
   $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button><h3>${esc(name)}</h3><small>${esc(short(apt))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>

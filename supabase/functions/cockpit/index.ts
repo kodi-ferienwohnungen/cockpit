@@ -66,6 +66,22 @@ async function withAssignments(plan: ReturnType<typeof cleaningPlan>) {
     hint: nm.get(Number(c.id)) ?? null, nextHint: c.nextId ? nm.get(Number(c.nextId)) ?? null : null }));
 }
 
+// Smoobu-Zeit "YYYY-MM-DD HH:MM:SS" (deutsche Zeit) in Millisekunden
+function berlinMs(v: unknown): number {
+  const s = String(v ?? "").replace(" ", "T"); if (!s) return 0;
+  const guess = new Date(s + "Z").getTime(); if (isNaN(guess)) return 0;
+  const off = new Date(guess).toLocaleString("en-US", { timeZone: "Europe/Berlin", timeZoneName: "shortOffset" }).match(/GMT([+-]\d+)/);
+  return guess - (off ? Number(off[1]) : 1) * 36e5;
+}
+// Buchungen mit Gastnachrichten, die nach dem letzten Öffnen kamen (30 Tage)
+async function unreadIds(): Promise<number[]> {
+  const { data: gm } = await admin.from("guest_messages").select("booking_id,created_at").gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString());
+  const ids = [...new Set((gm ?? []).map((g) => Number(g.booking_id)))]; if (!ids.length) return [];
+  const { data: seen } = await admin.from("inbox_seen").select("booking_id,seen_at").in("booking_id", ids);
+  const sm = new Map((seen ?? []).map((x) => [Number(x.booking_id), new Date(x.seen_at).getTime()]));
+  return ids.filter((id) => (gm ?? []).some((g) => Number(g.booking_id) === id && new Date(g.created_at).getTime() > (sm.get(id) ?? 0)));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
@@ -154,7 +170,7 @@ Deno.serve(async (req) => {
         smoobu("GET", "/api/threads", { page_size: "30" }),
       ]);
       const { data: notes } = await admin.from("booking_notes").select("booking_id,note,updated_at").gte("departure", day(-14));
-      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, notes: notes ?? [], cleaning: await withAssignments(cleaningPlan(bookings)) });
+      return json({ role, apartments: ap?.apartments ?? [], bookings, threads, notes: notes ?? [], unread: await unreadIds(), cleaning: await withAssignments(cleaningPlan(bookings)) });
     }
     // Besonderer Hinweis zu einer Buchung: speichern, Putzfirma sofort per Push informieren
     if (action === "note_save" && req.method === "POST") {
@@ -199,7 +215,24 @@ Deno.serve(async (req) => {
       const q: Record<string, string> = {};
       const org = url.searchParams.get("onlyRelatedToGuest");
       if (org === "true" || org === "false") q.onlyRelatedToGuest = org;
-      return json(await smoobu("GET", `/api/reservations/${id}/messages`, q));
+      const res = await smoobu("GET", `/api/reservations/${id}/messages`, q);
+      // Unterhaltung gilt als gelesen, sobald sie geöffnet wurde
+      await admin.from("inbox_seen").upsert({ booking_id: Number(id), seen_at: new Date().toISOString() });
+      return json(res);
+    }
+    // Einmalig: Gastnachrichten der letzten 7 Tage nachtragen, auf die noch keine Antwort folgte
+    if (action === "unread_backfill" && req.method === "POST") {
+      const th = await smoobu("GET", "/api/threads", { page_size: "30" });
+      const since = Date.now() - 7 * 864e5; let n = 0;
+      for (const t of th?.threads ?? []) {
+        const id = t.booking?.id; if (!id || berlinMs(t.latest_message?.created_at) < since) continue;
+        const ms = (await smoobu("GET", `/api/reservations/${id}/messages`, { onlyRelatedToGuest: "false" }))?.messages ?? [];
+        const lastHost = Math.max(0, ...ms.filter((x: any) => x.type === 2).map((x: any) => Number(x.id)));
+        const rows = ms.filter((x: any) => x.type === 1 && Number(x.id) > lastHost && berlinMs(x.createdAt) >= since)
+          .map((x: any) => ({ message_id: x.id, booking_id: Number(id), created_at: new Date(berlinMs(x.createdAt)).toISOString() }));
+        if (rows.length) { await admin.from("guest_messages").upsert(rows); n += rows.length; }
+      }
+      return json({ ok: true, inserted: n, unread: await unreadIds() });
     }
     if (action === "suggest" && req.method === "POST") {
       const { booking } = await req.json();
