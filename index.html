@@ -12,17 +12,23 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
 <div id="login" class="login" hidden>
   <h1>Ko<b style="color:var(--acc)">Di</b> Cockpit</h1>
-  <p>Melde dich mit deiner E-Mail an. Du bekommst einen Link, mit dem du direkt drin bist. Du bleibst danach angemeldet.</p>
+  <p>Melde dich mit deiner E-Mail an. Du bekommst einen 6-stelligen Code per Mail. Danach bleibst du angemeldet.</p>
   <form id="login-form">
     <label for="email">E-Mail</label>
     <input id="email" type="email" autocomplete="email" required>
-    <button class="btn pri" type="submit">Anmelde-Link schicken</button>
+    <button class="btn pri" type="submit">Code schicken</button>
+  </form>
+  <form id="code-form" hidden>
+    <label for="code">Code aus der Mail</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+    <button class="btn pri" type="submit">Anmelden</button>
+    <button class="btn" type="button" id="code-back">Andere E-Mail oder neuen Code</button>
   </form>
   <p id="login-msg" class="msg"></p>
 </div>
@@ -84,6 +90,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

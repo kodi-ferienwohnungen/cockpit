@@ -24,10 +24,22 @@ let data = null, role = null, off = -2, cur = null;
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = $("email").value.trim();
-  $("login-msg").textContent = "Sende Link …";
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-  $("login-msg").textContent = error ? "Das hat nicht geklappt: " + error.message : "Link ist unterwegs. Schau in dein Postfach und tippe auf den Link.";
+  $("login-msg").textContent = "Sende Code …";
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } });
+  if (error) { $("login-msg").textContent = /rate|limit|security/i.test(error.message) ? "Gerade wurden zu viele Mails verschickt. Bitte in ein paar Minuten nochmal versuchen. Hast du schon einen Code bekommen, kannst du ihn direkt eingeben." : "Das hat nicht geklappt: " + error.message; }
+  else $("login-msg").textContent = "Code ist unterwegs. Schau in dein Postfach (auch im Spam-Ordner).";
+  try { localStorage.setItem("kodi-email", email); } catch {}
+  $("login-form").hidden = true; $("code-form").hidden = false; $("code").value = ""; $("code").focus();
 });
+$("code-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("email").value.trim(), token = $("code").value.replace(/\D/g, "");
+  $("login-msg").textContent = "Prüfe Code …";
+  const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
+  $("login-msg").textContent = error ? "Der Code passt nicht oder ist abgelaufen. Bitte nochmal prüfen oder einen neuen anfordern." : "";
+});
+$("code-back").addEventListener("click", () => { $("code-form").hidden = true; $("login-form").hidden = false; $("login-msg").textContent = ""; });
+try { const em = localStorage.getItem("kodi-email"); if (em) $("email").value = em; } catch {}
 $("logout").addEventListener("click", async () => { try { localStorage.removeItem("kodi-cache"); } catch {} await sb.auth.signOut(); location.hash = ""; location.reload(); });
 
 async function api(params = "", opts = {}) {

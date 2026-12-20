@@ -110,3 +110,4 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .ev input[type=time],.ev input[type=text]{padding:8px;border:1px solid light-dark(#ccd,#445);background:transparent;color:inherit;border-radius:8px;font:inherit}
 .ev input[type=text]{flex:1;min-width:140px}
 .tag.ok{background:#2fa35a22;color:light-dark(#1d7a3e,#8fe0aa)}.tag.no,.tag.cx{background:#e0303022;color:light-dark(#a32020,#ff9a9a)}.tag.new{background:#2f6fe01f;color:light-dark(#1d4fb0,#8fb4ff)}.tag.req{background:#f0a00026;color:light-dark(#8a5a00,#ffd27a)}
+.login .btn+.btn{margin-top:8px}#code{font-size:22px;letter-spacing:.3em;text-align:center}
