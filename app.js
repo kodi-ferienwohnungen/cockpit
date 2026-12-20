@@ -70,7 +70,7 @@ async function load() {
 document.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("click", load));
 
 // ---------- Navigation ----------
-function views() { return role === "cleaning" ? ["reinigung"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
+function views() { return role === "cleaning" ? ["reinigung", "kalender"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
 function show() {
   const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0];
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
@@ -84,12 +84,15 @@ addEventListener("hashchange", show);
 function render() {
   show();
   renderPlan();
-  if (role !== "owner") return;
-  const B = data.bookings.filter((b) => b.type !== "cancellation");
+  if (role !== "owner" && role !== "cleaning") return;
+  const B = (data.bookings ?? []).filter((b) => b.type !== "cancellation");
   const real = B.filter((b) => !b["is-blocked-booking"]);
   // Reihenfolge nach Nummer im Namen: No 1 la forêt, No 2 le soleil, No 3 la barrèt
   const num = (f) => Number((String(f.name).match(/(\d+)\s*$/) || [])[1] || 99);
-  const flats = data.apartments.sort((a, b) => num(a) - num(b));
+  const flats = (data.apartments ?? []).sort((a, b) => num(a) - num(b));
+  // Putzfirma: Belegung mit Namen und Personenzahl (ohne Preise)
+  document.body.classList.toggle("is-cleaning", role === "cleaning");
+  if (role === "cleaning") { cal(B, flats); return; }
 
   // Heute
   const arr = real.filter((b) => diff(b.arrival) === 0), dep = real.filter((b) => diff(b.departure) === 0);
@@ -200,19 +203,21 @@ function cal(B, flats) {
       const b = mine.find((b) => diff(b.arrival) === n || (i === 0 && diff(b.arrival) < n && diff(b.departure) > n));
       if (!b) return `<td class="free-cell" data-f="${esc(f.id)}" data-n="${n}"></td>`;
       const a = diff(b.arrival), len = diff(b.departure) - Math.max(a, off), left = a < off ? 0 : 50, w = len * 100 + (a < off ? 50 : 0);
-      const tip = `${b["guest-name"] || "Gesperrt"} · ${b.channel?.name || ""} · ${fmtS(b.arrival)} bis ${fmtS(b.departure)}`;
-      return `<td><span class="bar ${chan(b)}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(b["is-blocked-booking"] ? "Gesperrt" : b["guest-name"])}</span></td>`;
+      const pers = `${(b.adults || 0) + (b.children || 0)} Pers.`, label = b["is-blocked-booking"] ? "Gesperrt" : role === "cleaning" ? `${b["guest-name"] || ""} · ${pers}` : b["guest-name"];
+      const tip = `${label} · ${b.channel?.name || ""} · ${fmtS(b.arrival)} bis ${fmtS(b.departure)}`;
+      return `<td><span class="bar ${chan(b)}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(label)}</span></td>`;
     }).join("");
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const prices = days.map((d) => {
       const r = rates[f.id]?.[iso(d)], free = r && r.available > 0;
       return `<td class="pr${free ? " free" : ""}"><button type="button" class="pb${sel.has(f.id + "|" + iso(d)) ? " sel" : ""}" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Antippen zum Auswählen">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
     }).join("");
+    if (role === "cleaning") return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr>`;
     return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr><tr class="prow"><td class="name"><small>Preis/Nacht</small></td>${prices}</tr>`;
   }).join("");
   $("cal").innerHTML = h;
   box.scrollLeft = first ? colX(-2) : keep;
-  loadRates(days, flats);
+  if (role === "owner") loadRates(days, flats);
 }
 let ratesKey = "";
 async function loadRates(days, flats) {
@@ -230,7 +235,7 @@ async function loadRates(days, flats) {
 $("cal").addEventListener("click", (e) => {
   const bar = e.target.closest(".bar[data-b]"); if (bar) return showBooking(Number(bar.dataset.b));
   const pb = e.target.closest(".pb"); if (pb) return toggleSel(pb);
-  const fc = e.target.closest(".free-cell"); if (fc) { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
+  const fc = e.target.closest(".free-cell"); if (fc && role === "owner") { const d = day(Number(fc.dataset.n)); return showNew(Number(fc.dataset.f), isoD(d)); }
 });
 $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar[data-b]"); if (bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showBooking(Number(bar.dataset.b)); } });
 ["moves", "next", "hints"].forEach((id) => {
@@ -239,6 +244,7 @@ $("cal").addEventListener("keydown", (e) => { const bar = e.target.closest(".bar
 });
 function showBooking(id) {
   const b = data.bookings.find((x) => x.id === id); if (!b) return;
+  if (role === "cleaning") return showStay(b);
   const blk = b["is-blocked-booking"], tel = String(b.phone || "").replace(/[^\d+]/g, "");
   const line = (k, v) => v || v === 0 ? `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>` : "";
   $("dlg-body").innerHTML = `<h2>${esc(blk ? "Gesperrt" : b["guest-name"])}</h2><p class="sub">${esc(short(b.apartment?.name))} · ${esc(b.channel?.name || "")}</p>
@@ -271,6 +277,18 @@ function showBooking(id) {
   });
   const c = $("dlg-body").querySelector("#dlg-chat");
   if (c) c.addEventListener("click", () => { $("dlg").close(); location.hash = "posteingang"; openConv(b.id, b["guest-name"], b.apartment?.name); });
+  $("dlg").showModal();
+}
+// Putzfirma: Aufenthalt ohne Preise und Kontaktdaten
+function showStay(b) {
+  const blk = b["is-blocked-booking"];
+  const line = (k, v) => v || v === 0 ? `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>` : "";
+  const hint = (data.cleaning ?? []).map((c) => c.id === b.id ? c.hint : c.nextId === b.id ? c.nextHint : null).find(Boolean);
+  $("dlg-body").innerHTML = `<h2>${esc(blk ? "Gesperrt" : b["guest-name"] || "Gast")}</h2><p class="sub">${esc(short(b.apartment?.name))}${blk ? "" : " · " + esc(b.channel?.name || "")}</p>
+    ${line("Anreise", fmtS(b.arrival) + (blk ? "" : ", ab " + (b["check-in"] || "16:00")))}${line("Abreise", fmtS(b.departure) + (blk ? "" : ", bis " + (b["check-out"] || "10:00")))}
+    ${line("Nächte", nights(b))}${blk ? "" : line("Gäste", `${b.adults || 0} Erwachsene${b.children ? ", " + b.children + " Kinder" : ""}`)}
+    ${hint ? `<div class="hint">⚠️ ${esc(hint)}</div>` : ""}
+    <div class="dlg-act"><button type="button" class="btn" data-close>Schließen</button></div>`;
   $("dlg").showModal();
 }
 // Eigene Buchung oder Sperre eintragen

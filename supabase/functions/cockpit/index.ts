@@ -1,5 +1,5 @@
 // Cockpit-API: liefert Belegung, Nachrichten und Reinigungsplan aus Smoobu.
-// Nur für angemeldete Nutzer. Rolle steht in app_metadata.role: "owner" (alles) oder "cleaning" (nur Reinigungsplan, ohne Gästedaten).
+// Nur für angemeldete Nutzer. Rolle steht in app_metadata.role: "owner" (alles) oder "cleaning" (Reinigungsplan und Kalender mit Namen und Personenzahl, ohne Preise und Kontaktdaten).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { smoobu } from "./smoobu.ts";
 import { admin, roleOf, notify, claudeJson } from "./lib.ts";
@@ -158,8 +158,15 @@ Deno.serve(async (req) => {
       return json({ error: "Unbekannte Aktion" }, 400);
     }
     if (role === "cleaning") {
-      const bookings = await allBookings(day(-1), day(60));
-      return json({ role, cleaning: await withAssignments(cleaningPlan(bookings)) });
+      // Putzfirma: Reinigungsplan und Belegungskalender mit Namen und Personenzahl, aber ohne Preise und Kontaktdaten
+      const [ap, bookings] = await Promise.all([smoobu("GET", "/api/apartments"), allBookings(day(-14), day(190))]);
+      const cal = bookings.filter((b) => b.type !== "cancellation").map((b) => ({
+        id: b.id, "guest-name": b["guest-name"] ?? null, arrival: b.arrival, departure: b.departure, "check-in": b["check-in"] || null, "check-out": b["check-out"] || null,
+        adults: b.adults ?? 0, children: b.children ?? 0, "is-blocked-booking": !!b["is-blocked-booking"],
+        apartment: { id: b.apartment?.id, name: b.apartment?.name }, channel: { name: b.channel?.name },
+      }));
+      const apartments = (ap?.apartments ?? []).map((a: any) => ({ id: a.id, name: a.name }));
+      return json({ role, apartments, bookings: cal, cleaning: await withAssignments(cleaningPlan(bookings).filter((c) => c.date <= day(60))) });
     }
     if (role !== "owner") return json({ error: "Kein Zugriff" }, 403);
 

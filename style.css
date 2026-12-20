@@ -244,3 +244,7 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .th.unread b{font-weight:800}
 .th.unread small{color:var(--ink);font-weight:600}
 .th .nbadge{background:var(--acc);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;letter-spacing:.02em}
+
+/* Putzfirma: Kalender nur zum Ansehen */
+.is-cleaning #new-booking,.is-cleaning #selbar,.is-cleaning .cal-owner{display:none!important}
+body:not(.is-cleaning) .cal-clean{display:none}
