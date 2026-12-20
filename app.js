@@ -397,7 +397,8 @@ $("now").addEventListener("click", () => calBox().scrollTo({ left: colX(-2), beh
 
 // Uhrzeiten für die Reinigung: 7:00 bis 20:00 im Viertelstundentakt (Auswahlliste statt Uhrzeitfeld, iPhone setzt sonst die aktuelle Zeit)
 function timeOpts(sel) {
-  let o = `<option value="">–:–</option>`;
+  sel = sel || "10:00"; // ohne eigene Uhrzeit: ab Check-out 10:00
+  let o = "";
   for (let m = 7 * 60; m <= 20 * 60; m += 15) { const t = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; o += `<option${t === sel ? " selected" : ""}>${t}</option>`; }
   if (sel && !o.includes(`>${sel}<`)) o += `<option selected>${esc(sel)}</option>`;
   return o;
@@ -410,7 +411,7 @@ function renderPlan() {
     const head = c.date !== last ? `<h3 style="margin:18px 0 4px">${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</h3>` : "";
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
-    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(c.cleanStart)}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
+    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(c.cleanStart || c.checkout)}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
     return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div>${c.sameDay ? '<span class="tag same">Eilig</span>' : ""}</div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   renderPlanCal();
