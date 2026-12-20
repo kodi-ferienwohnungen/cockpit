@@ -83,7 +83,9 @@ function render() {
   if (role !== "owner") return;
   const B = data.bookings.filter((b) => b.type !== "cancellation");
   const real = B.filter((b) => !b["is-blocked-booking"]);
-  const flats = data.apartments;
+  // Reihenfolge nach Nummer im Namen: No 1 la forêt, No 2 le soleil, No 3 la barrèt
+  const num = (f) => Number((String(f.name).match(/(\d+)\s*$/) || [])[1] || 99);
+  const flats = data.apartments.sort((a, b) => num(a) - num(b));
 
   // Heute
   const arr = real.filter((b) => diff(b.arrival) === 0), dep = real.filter((b) => diff(b.departure) === 0);
