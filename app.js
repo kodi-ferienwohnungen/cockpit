@@ -18,7 +18,7 @@ const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Direkt / andere", blk: "Ge
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 
-let data = null, role = null, off = -2, cur = null, rates = {};
+let data = null, role = null, off = -14, cur = null, rates = {};
 
 // ---------- Anmeldung ----------
 $("login-form").addEventListener("submit", async (e) => {
@@ -124,8 +124,10 @@ function render() {
 
 function cal(B, flats) {
   B = B || data.bookings.filter((b) => b.type !== "cancellation"); flats = flats || data.apartments;
-  const N = 14, days = [...Array(N)].map((_, i) => day(off + i));
-  let h = '<tr><th class="name">Wohnung</th>' + days.map((d, i) => `<th class="${off + i === 0 ? "today" : ""}">${fmt(d, { weekday: "short" })}<br>${d.getDate()}.</th>`).join("") + "</tr>";
+  const N = 195, days = [...Array(N)].map((_, i) => day(off + i));
+  const box = document.querySelector(".cal"), keep = box.scrollLeft, first = !$("cal").rows.length;
+  let h = `<colgroup><col class="cn">${days.map(() => "<col>").join("")}</colgroup>`;
+  h += '<tr><th class="name">Wohnung</th>' + days.map((d, i) => `<th class="${off + i === 0 ? "today" : ""}${d.getDate() === 1 ? " m1" : ""}">${d.getDate() === 1 || i === 0 ? `<em>${esc(fmt(d, { month: "short" }))}</em>` : ""}${fmt(d, { weekday: "short" })}<br>${d.getDate()}.</th>`).join("") + "</tr>";
   h += flats.map((f) => {
     const mine = B.filter((b) => b.apartment?.id === f.id);
     const cells = days.map((d, i) => {
@@ -144,6 +146,7 @@ function cal(B, flats) {
     return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr><tr class="prow"><td class="name"><small>Preis/Nacht</small></td>${prices}</tr>`;
   }).join("");
   $("cal").innerHTML = h;
+  box.scrollLeft = first ? colX(-2) : keep;
   loadRates(days, flats);
 }
 let ratesKey = "";
@@ -211,9 +214,12 @@ function showPrice(fid, date) {
 }
 $("dlg").addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target === $("dlg")) $("dlg").close(); });
 
-$("prev").addEventListener("click", () => { off -= 7; cal(); });
-$("next-wk").addEventListener("click", () => { off += 7; cal(); });
-$("now").addEventListener("click", () => { off = -2; cal(); });
+// Spalte für Tag n (0 = heute) im scrollbaren Kalender
+function colX(n) { const th = $("cal").rows[0]?.cells[n - off + 1], name = $("cal").rows[0]?.cells[0]; return th ? th.offsetLeft - (name?.offsetWidth || 0) : 0; }
+const calBox = () => document.querySelector(".cal"), colW = () => $("cal").rows[0]?.cells[1]?.offsetWidth || 60;
+$("prev").addEventListener("click", () => calBox().scrollBy({ left: -7 * colW(), behavior: "smooth" }));
+$("next-wk").addEventListener("click", () => calBox().scrollBy({ left: 7 * colW(), behavior: "smooth" }));
+$("now").addEventListener("click", () => calBox().scrollTo({ left: colX(-2), behavior: "smooth" }));
 
 function renderPlan() {
   const p = data.cleaning ?? [];

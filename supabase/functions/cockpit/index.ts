@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
     if (action === "overview") {
       const [ap, bookings, threads] = await Promise.all([
         smoobu("GET", "/api/apartments"),
-        allBookings(day(-14), day(120)),
+        allBookings(day(-14), day(190)),
         smoobu("GET", "/api/threads", { page_size: "30" }),
       ]);
       return json({ role, apartments: ap?.apartments ?? [], bookings, threads, cleaning: cleaningPlan(bookings) });

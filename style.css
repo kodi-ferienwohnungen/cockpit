@@ -138,3 +138,10 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .dlg{position:fixed;padding-top:26px}
 .dlg .x{position:sticky;top:0;float:right;margin:-14px -8px 0 8px;width:40px;height:40px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:24px;line-height:1;z-index:2}
 .dlg .x:hover{background:var(--bg)}
+.cal{scroll-snap-type:none;-webkit-overflow-scrolling:touch}
+.cal table{min-width:0;width:max-content}
+.cal col{width:58px}.cal col.cn{width:150px}
+.cal td.name,.cal th.name{position:sticky;left:0;z-index:3;background:var(--panel);box-shadow:1px 0 0 var(--line)}
+.cal th em{display:block;font-style:normal;font-size:11px;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
+.cal th.m1,.cal td.m1{border-left:2px solid var(--mute)}
+@media(max-width:860px){.cal col.cn{width:110px}.cal td.name,.cal th.name{font-size:12px;padding:0 8px}}
