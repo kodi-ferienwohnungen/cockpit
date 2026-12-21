@@ -470,6 +470,9 @@ function renderPlanCal() {
   const tall = matchMedia("(max-width: 700px)").matches, curM = y === D0.getFullYear() && m === D0.getMonth();
   if (tall) {
     const startI = curM && !planShowPast ? Math.max(0, D0.getDate() - 2) : 0;
+    // im laufenden Monat bis 5 Wochen ab heute weiterlaufen (auch über das Monatsende), damit man nach unten weiterscrollen kann
+    const tdays = days.slice(startI);
+    if (curM) for (let d = new Date(y, m + 1, 1), end = new Date(D0.getFullYear(), D0.getMonth(), D0.getDate() + 35); d <= end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) tdays.push(d);
     const cell = (fl, d) => {
       const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k), tdy = k === iso(D0);
       const cs = p.filter((c) => (Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))) && c.date === k);
@@ -477,7 +480,8 @@ function renderPlanCal() {
     };
     h = `<colgroup><col class="dn">${flats.map(() => "<col>").join("")}</colgroup><tr><th class="dname">Tag</th>${flats.map((fl) => `<th>${esc(flatLabel(fl.name))}</th>`).join("")}</tr>` +
       (startI ? `<tr><td class="more" colspan="${flats.length + 1}"><button type="button" class="btn" data-past>Frühere Tage zeigen</button></td></tr>` : "") +
-      days.slice(startI).map((d) => `<tr class="${iso(d) === iso(D0) ? "trow-today" : ""}${d.getDay() === 0 || d.getDay() === 6 ? " we" : ""}"><th class="dname${iso(d) === iso(D0) ? " today" : ""}">${esc(fmt(d, { weekday: "short" }))} ${d.getDate()}.</th>${flats.map((fl) => cell(fl, d)).join("")}</tr>`).join("");
+      tdays.map((d, i) => (i && d.getDate() === 1 ? `<tr class="msep"><td colspan="${flats.length + 1}">${esc(fmt(d, { month: "long", year: "numeric" }))}</td></tr>` : "") + `<tr class="${iso(d) === iso(D0) ? "trow-today" : ""}${d.getDay() === 0 || d.getDay() === 6 ? " we" : ""}"><th class="dname${iso(d) === iso(D0) ? " today" : ""}">${esc(fmt(d, { weekday: "short" }))} ${d.getDate()}.</th>${flats.map((fl) => cell(fl, d)).join("")}</tr>`).join("") +
+      `<tr><td class="more" colspan="${flats.length + 1}"><button type="button" class="btn" data-pm="${(tdays.at(-1).getFullYear() - y) * 12 + tdays.at(-1).getMonth() - m + 1}">${esc(fmt(new Date(tdays.at(-1).getFullYear(), tdays.at(-1).getMonth() + 1, 1), { month: "long" }))} zeigen ›</button></td></tr>`;
   }
   const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
   const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
@@ -504,7 +508,7 @@ document.querySelector(".plan-mode").addEventListener("click", (e) => {
 $("plan-cal").addEventListener("click", (e) => {
   if (e.target.closest("[data-past]")) { planShowPast = true; return renderPlanCal(); }
   const pm = e.target.closest("[data-pm]");
-  if (pm) { planShowPast = false; planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
+  if (pm) { const bottom = !!pm.closest("td.more"); planShowPast = false; planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); renderPlanCal(); if (bottom) $("plan-cal").scrollIntoView({ block: "start" }); return; }
   if (e.target.closest("[data-all]")) { $("plan-filter").value = ""; renderPlan(); $("plan-cal").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
   if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
   const ch = e.target.closest(".cb"); if (!ch) return;
