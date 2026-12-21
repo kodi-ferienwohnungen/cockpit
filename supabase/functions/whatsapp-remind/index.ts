@@ -58,6 +58,14 @@ Deno.serve(async (req) => {
     const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates?name=reinigung_erinnerung`, { headers: { Authorization: `Bearer ${token}` } });
     return json({ status: r.status, body: await r.json().catch(() => null) });
   }
+  // Diagnose: lesender Graph-Aufruf, z. B. &graph=me oder &graph=<id>/phone_numbers
+  const gp = u.searchParams.get("graph");
+  if (gp && /^[\w\/]+$/.test(gp)) {
+    const token = Deno.env.get("WHATSAPP_TOKEN");
+    const f = u.searchParams.get("fields");
+    const r = await fetch(`https://graph.facebook.com/v25.0/${gp}${f ? `?fields=${encodeURIComponent(f)}` : ""}`, { headers: { Authorization: `Bearer ${token}` } });
+    return json({ status: r.status, body: await r.json().catch(() => null) });
+  }
   // Schnelltest mit Metas Standardvorlage hello_world (en_US)
   if (u.searchParams.get("hello") === "1") {
     const token = Deno.env.get("WHATSAPP_TOKEN"), pid = await cfg("wa_phone_id"), to = phone(u.searchParams.get("to") ?? "");
