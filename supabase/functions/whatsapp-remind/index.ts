@@ -20,15 +20,26 @@ export const phone = (p?: string) => {
   return /^\d{10,15}$/.test(d) ? d : "";
 };
 
+const TEMPLATES: Record<string, { text: string; example: string[] }> = {
+  reinigung_erinnerung: {
+    text: "Hallo {{1}}, kurze Erinnerung an deine Reinigung morgen ({{2}}): {{3}} ab {{4}} Uhr. {{5}} Danke dir! Dein KoDi Team",
+    example: ["Diana", "Di, 22.12.", "Schilderstraße", "10:30", "Neue Gäste kommen am selben Tag ab 16:00."],
+  },
+  zeit_anfrage: {
+    text: "Hallo {{1}}, es gibt eine neue Anfrage: Die Gäste in der Wohnung {{2}} möchten den {{3}} am {{4}} ändern, gewünschte Uhrzeit: {{5}}. Bitte im KoDi Cockpit bestätigen oder ablehnen: https://kodi-ferienwohnungen.github.io/cockpit/#reinigung Danke dir! Dein KoDi Team",
+    example: ["Serkan", "Marktstraße", "Check-out", "Mi, 23.12.", "12:00 Uhr"],
+  },
+};
+
 async function cfg(key: string) { return (await admin.from("app_config").select("value").eq("key", key).maybeSingle()).data?.value as string | undefined; }
 
-async function sendWa(to: string, params: string[]) {
+async function sendWa(to: string, params: string[], template?: string) {
   const token = Deno.env.get("WHATSAPP_TOKEN"), pid = await cfg("wa_phone_id");
   if (!token || !pid) return { ok: false, error: "WHATSAPP_TOKEN oder wa_phone_id fehlt" };
   const r = await fetch(`https://graph.facebook.com/v25.0/${pid}/messages`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: {
-      name: (await cfg("wa_template")) || "reinigung_erinnerung", language: { code: (await cfg("wa_lang")) || "de" },
+      name: template || (await cfg("wa_template")) || "reinigung_erinnerung", language: { code: (await cfg("wa_lang")) || "de" },
       components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text: clean(text) || "-" })) }] } }),
   });
   const j = await r.json().catch(() => ({}));
@@ -41,22 +52,40 @@ Deno.serve(async (req) => {
   const dry = u.searchParams.get("dry") === "1";
   const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
 
-  // Einmalig: Vorlage bei Meta anlegen (zur Prüfung einreichen)
-  if (u.searchParams.get("create_template") === "1") {
+  // Einmalig: Vorlage bei Meta anlegen (zur Prüfung einreichen). create_template=1 (Erinnerung) oder =zeit_anfrage
+  const ct = u.searchParams.get("create_template");
+  if (ct && TEMPLATES[ct === "1" ? "reinigung_erinnerung" : ct]) {
+    const name = ct === "1" ? "reinigung_erinnerung" : ct, t = TEMPLATES[name];
     const token = Deno.env.get("WHATSAPP_TOKEN"), waba = await cfg("wa_waba_id");
     if (!token || !waba) return json({ ok: false, error: "WHATSAPP_TOKEN oder wa_waba_id fehlt" });
     const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates`, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "reinigung_erinnerung", language: "de", category: "UTILITY", components: [{ type: "BODY",
-        text: "Hallo {{1}}, kurze Erinnerung an deine Reinigung morgen ({{2}}): {{3}} ab {{4}} Uhr. {{5}} Danke dir! Dein KoDi Team",
-        example: { body_text: [["Diana", "Di, 22.12.", "Schilderstraße", "10:30", "Neue Gäste kommen am selben Tag ab 16:00."]] } }] }),
+      body: JSON.stringify({ name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: t.text, example: { body_text: [t.example] } }] }),
     });
     return json({ status: r.status, body: await r.json().catch(() => null) });
   }
-  if (u.searchParams.get("template_status") === "1") {
+  if (u.searchParams.get("template_status")) {
+    const v = u.searchParams.get("template_status")!, name = v === "1" ? "reinigung_erinnerung" : v;
     const token = Deno.env.get("WHATSAPP_TOKEN"), waba = await cfg("wa_waba_id");
-    const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates?name=reinigung_erinnerung`, { headers: { Authorization: `Bearer ${token}` } });
+    const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates?name=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` } });
     return json({ status: r.status, body: await r.json().catch(() => null) });
+  }
+  // Neue Zeit-Anfrage eines Gastes: WhatsApp an die hinterlegten Reinigungskräfte (app_config wa_request_cleaner_ids, z. B. "6")
+  // Aufruf aus smoobu-webhook: &notify=time_request&apt=<Wohnungsname>&type=checkin|checkout&date=YYYY-MM-DD&time=HH:MM
+  if (u.searchParams.get("notify") === "time_request") {
+    const ids = String((await cfg("wa_request_cleaner_ids")) ?? "").split(",").map((x) => Number(x.trim())).filter(Boolean);
+    if (!ids.length) return json({ ok: true, sent: 0, note: "keine Empfänger" });
+    const { data: cl } = await admin.from("cleaners").select("id,name,phone,active").in("id", ids);
+    const type = u.searchParams.get("type") === "checkin" ? "Check-in" : "Check-out";
+    const d = u.searchParams.get("date") ?? "", t = u.searchParams.get("time") ?? "";
+    const out: unknown[] = [];
+    for (const c of cl ?? []) {
+      const to = phone(c.phone);
+      if (!c.active || !to) continue;
+      const params = [c.name.split(" ")[0], short(u.searchParams.get("apt") ?? ""), type, /^\d{4}-\d{2}-\d{2}$/.test(d) ? deDate(d) : "-", /^\d{1,2}:\d{2}$/.test(t) ? `${t} Uhr` : "noch offen"];
+      out.push({ cleaner: c.name, ...(dry ? { params } : await sendWa(to, params, "zeit_anfrage")) });
+    }
+    return json({ ok: true, messages: out });
   }
   // Diagnose: lesender Graph-Aufruf, z. B. &graph=me oder &graph=<id>/phone_numbers
   const gp = u.searchParams.get("graph");

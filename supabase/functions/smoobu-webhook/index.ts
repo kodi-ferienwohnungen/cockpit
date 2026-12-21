@@ -105,6 +105,11 @@ async function handleMessage(d: Record<string, any>) {
   const label = r.time_type === "checkin" ? "Check-in" : "Check-out";
   await notify(["cleaning", "owner"], `Anfrage ${label}: ${short(b?.apartment?.name)}`,
     `${r.summary} Bitte im Cockpit bestätigen oder ablehnen.`, "./#reinigung");
+  // Zusätzlich WhatsApp an die hinterlegte Reinigungskraft (whatsapp-remind, app_config wa_request_cleaner_ids)
+  const qs = new URLSearchParams({ token: (await config()).webhook_token, notify: "time_request", apt: String(b?.apartment?.name ?? ""),
+    type: r.time_type, date: String((r.time_type === "checkin" ? b?.arrival : b?.departure) ?? ""), time: /^\d{1,2}:\d{2}$/.test(r.requested_time) ? r.requested_time : "" });
+  await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp-remind?${qs}`).then((x) => x.text()).then((t) => console.log("wa", t.slice(0, 300)))
+    .catch((e) => console.error("wa failed", (e as Error).message));
 }
 
 Deno.serve(async (req) => {
