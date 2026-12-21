@@ -125,7 +125,7 @@ function render() {
   $("threads").innerHTML = th.map((t) => {
     const b = B.find((x) => x.id === t.booking?.id);
     const nw = unreadSet.has(t.booking?.id);
-    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b><i class="dot ${b ? chan(b) : "dir"}"></i>${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
+    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b>${b ? `<span class="chb ${chan(b)}" title="${esc(CH[chan(b)])}">${{ air: "Airbnb", bkg: "Booking", dir: "Direkt", blk: "Sperre" }[chan(b)]}</span>` : '<i class="dot dir"></i>'}${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
   }).join("") || '<p class="empty" style="padding:16px">Keine Unterhaltungen.</p>';
 
   // Umsatz

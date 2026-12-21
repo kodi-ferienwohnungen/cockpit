@@ -296,3 +296,7 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .bar.dir .here,.bar.blk .here{background:var(--ink)}
 @keyframes herepulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.bar .here{animation:none}}
+
+/* Kanal-Abzeichen im Posteingang */
+.chb{flex:none;font-size:11px;font-weight:700;line-height:1;padding:4px 7px;border-radius:999px;color:#fff;letter-spacing:.02em}
+.chb.dir{color:#2b2300}.chb.blk{color:var(--ink)}
