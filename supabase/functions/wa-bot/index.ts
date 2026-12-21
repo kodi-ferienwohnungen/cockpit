@@ -30,44 +30,75 @@ async function overlaps(apt: number, arr: string, dep: string) {
 const STREET: Record<string, string> = { "3173892": "Jürgenohl (la forêt)", "3173942": "Marktstraße (le soleil)", "3173937": "Schilderstraße (la barrèt)" };
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 async function snapshot() {
-  const today = berlinToday(), end = addDays(today, 90);
+  const today = berlinToday(), from = addDays(today, -400), end = addDays(today, 365);
   const all: any[] = [];
-  for (let page = 1; page <= 4; page++) {
-    const r = await smoobu("GET", "/api/reservations", { departureFrom: today, arrivalTo: end, pageSize: "100", page: String(page) });
+  for (let page = 1; page <= 10; page++) {
+    const r = await smoobu("GET", "/api/reservations", { departureFrom: from, arrivalTo: end, pageSize: "100", page: String(page) });
     all.push(...(r?.bookings ?? []));
     if (page >= Number(r?.page_count ?? 1)) break;
   }
   const bookings = all.filter((b) => b.type !== "cancellation").sort((a, b) => a.arrival.localeCompare(b.arrival));
-  const [{ data: asg }, { data: cl }, { data: notes }] = await Promise.all([
-    admin.from("cleaning_assignments").select("booking_id,cleaner_id,start_time").in("booking_id", bookings.map((b) => b.id)),
-    admin.from("cleaners").select("id,name,active"),
-    admin.from("booking_notes").select("booking_id,note").gte("departure", today),
+  const real = bookings.filter((b) => !b["is-blocked-booking"]);
+  const [{ data: asg }, { data: cl }, { data: notes }, { data: cfgRows }, { data: ars }, { data: tpls }] = await Promise.all([
+    admin.from("cleaning_assignments").select("booking_id,cleaner_id,start_time").in("booking_id", bookings.filter((b) => b.departure >= addDays(today, -30)).map((b) => b.id)),
+    admin.from("cleaners").select("id,name,phone,active"),
+    admin.from("booking_notes").select("booking_id,note").gte("departure", addDays(today, -30)),
+    admin.from("app_config").select("key,value").in("key", ["smoobu_monthly", "cleaning_cost"]),
+    admin.from("auto_replies").select("name,active,bodies"),
+    admin.from("msg_templates").select("name,trigger,day_offset,send_hour,active"),
   ]);
+  const cv = (k: string) => Number((cfgRows ?? []).find((r) => r.key === k)?.value ?? 0) || 0;
   const cname = new Map((cl ?? []).map((c) => [c.id, c.name]));
   const asgBy = new Map((asg ?? []).map((a) => [Number(a.booking_id), a]));
   const noteBy = new Map((notes ?? []).map((n) => [Number(n.booking_id), n.note]));
-  const belegung = bookings.map((b) => ({
-    id: b.id, wohnung: STREET[String(b.apartment?.id)] ?? b.apartment?.name, an: b.arrival, ab: b.departure,
-    ...(b["is-blocked-booking"] ? { gesperrt: true } : { gast: b["guest-name"], erw: b.adults ?? 0, kinder: b.children ?? 0, kanal: b.channel?.name, preis: b.price ?? null, checkin: b["check-in"] || "16:00", checkout: b["check-out"] || "10:00" }),
+  const n = (a: string, d: string) => Math.round((Date.parse(d) - Date.parse(a)) / 864e5);
+  // Detail-Belegung: 30 Tage zurück bis 180 Tage voraus
+  const belegung = bookings.filter((b) => b.departure >= addDays(today, -30) && b.arrival <= addDays(today, 180)).map((b) => ({
+    id: b.id, wohnung: STREET[String(b.apartment?.id)] ?? b.apartment?.name, an: b.arrival, ab: b.departure, naechte: n(b.arrival, b.departure),
+    ...(b["is-blocked-booking"] ? { gesperrt: true } : { gast: b["guest-name"], erw: b.adults ?? 0, kinder: b.children ?? 0, kanal: b.channel?.name, preis: b.price ?? null, provision: b["commission-included"] ?? null, bezahlt: b["prepayment-paid"] ?? null, gebucht_am: String(b["created-at"] ?? "").slice(0, 10), checkin: b["check-in"] || "16:00", checkout: b["check-out"] || "10:00", tel: b.phone || null, email: b.email || null }),
     ...(noteBy.get(Number(b.id)) ? { hinweis: noteBy.get(Number(b.id)) } : {}),
+    ...(asgBy.get(Number(b.id)) ? { reinigung: `${cname.get(asgBy.get(Number(b.id))!.cleaner_id) ?? "?"} ${asgBy.get(Number(b.id))!.start_time ?? ""}`.trim() } : {}),
   }));
-  // Freie Zeiträume je Wohnung in den nächsten 90 Tagen
+  // Ältere Buchungen kompakt
+  const frueher = real.filter((b) => b.departure < addDays(today, -30)).map((b) => `${b.arrival}/${b.departure} ${STREET[String(b.apartment?.id)]?.split(" ")[0]} ${b["guest-name"] ?? ""} ${b.channel?.name ?? ""} ${b.price ?? ""}€`);
+  // Monatszahlen (Umsatz nach Abreisemonat wie im Cockpit, Auslastung nach Nächten im Monat)
+  const months: Record<string, any> = {};
+  const mk = (m: string) => (months[m] ??= { buchungen: 0, umsatz: 0, provision: 0, reinigungen: 0, naechte: { } as Record<string, number>, kanaele: {} as Record<string, number> });
+  for (const b of real) {
+    const m = mk(b.departure.slice(0, 7));
+    m.buchungen++; m.umsatz += Number(b.price) || 0; m.provision += Number(b["commission-included"]) || 0; m.reinigungen++;
+    const ch = b.channel?.name ?? "?"; m.kanaele[ch] = (m.kanaele[ch] ?? 0) + 1;
+    for (let d = b.arrival; d < b.departure; d = addDays(d, 1)) { const x = mk(d.slice(0, 7)); const s = STREET[String(b.apartment?.id)]?.split(" ")[0] ?? "?"; x.naechte[s] = (x.naechte[s] ?? 0) + 1; }
+  }
+  const monatszahlen = Object.keys(months).sort().map((k) => {
+    const m = months[k], days = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), tot = Object.values(m.naechte as Record<string, number>).reduce((a, b) => a + b, 0);
+    const netto = m.umsatz - m.provision, ergebnis = netto - m.reinigungen * cv("cleaning_cost") - cv("smoobu_monthly");
+    return { monat: k, buchungen_abreise: m.buchungen, umsatz: Math.round(m.umsatz), provision: Math.round(m.provision), nach_provision: Math.round(netto), reinigungskosten: m.reinigungen * cv("cleaning_cost"), smoobu: cv("smoobu_monthly"), ergebnis: Math.round(ergebnis), naechte_belegt: m.naechte, auslastung_prozent: Math.round((tot / (days * 3)) * 100), kanaele: m.kanaele };
+  });
+  // Freie Zeiträume je Wohnung bis 365 Tage voraus
   const frei: Record<string, string[]> = {};
   for (const id of Object.keys(STREET)) {
-    const occ = bookings.filter((b) => String(b.apartment?.id) === id).map((b) => [b.arrival, b.departure]).sort();
+    const occ = bookings.filter((b) => String(b.apartment?.id) === id && b.departure > today).map((b) => [b.arrival, b.departure]).sort();
     let cur = today; const gaps: string[] = [];
-    for (const [a, d] of occ) { if (a > cur) gaps.push(`${cur} bis ${a} (${Math.round((Date.parse(a) - Date.parse(cur)) / 864e5)} Nächte)`); if (d > cur) cur = d; }
-    if (cur < end) gaps.push(`ab ${cur} (bis mind. ${end} frei)`);
+    for (const [a, d] of occ) { if (a > cur) gaps.push(`${cur} bis ${a} (${n(cur, a)} N.)`); if (d > cur) cur = d; }
+    if (cur < end) gaps.push(`ab ${cur} frei (bis mind. ${end})`);
     frei[STREET[id]] = gaps;
   }
-  // Reinigungsplan: jede Abreise der nächsten 21 Tage (keine Sperren)
-  const reinigung = bookings.filter((b) => !b["is-blocked-booking"] && b.departure >= today && b.departure <= addDays(today, 21)).map((b) => {
+  // Reinigungsplan: jede Abreise der nächsten 30 Tage
+  const reinigung = real.filter((b) => b.departure >= today && b.departure <= addDays(today, 30)).map((b) => {
     const a = asgBy.get(Number(b.id));
-    const next = bookings.find((x) => x.apartment?.id === b.apartment?.id && x.arrival >= b.departure && !x["is-blocked-booking"]);
+    const next = real.find((x) => x.apartment?.id === b.apartment?.id && x.arrival >= b.departure);
     return { tag: b.departure, wohnung: STREET[String(b.apartment?.id)], abreise_gast: b["guest-name"], putzkraft: a ? cname.get(a.cleaner_id) ?? "?" : "offen (niemand eingeteilt)", uhrzeit: a?.start_time ?? null,
       naechste_anreise: next ? `${next.arrival} ${next["guest-name"] ?? ""} (${(next.adults ?? 0) + (next.children ?? 0)} Pers.)` : "keine in Sicht" };
   });
-  return { heute: today, belegung, frei, reinigung, team: (cl ?? []).filter((c) => c.active).map((c) => c.name) };
+  const infotexte = (ars ?? []).map((r) => ({ thema: r.name, aktiv: r.active, texte: Object.fromEntries(Object.entries(r.bodies ?? {}).map(([k, v]) => [STREET[k] ?? k, String(v).slice(0, 600)])) }));
+  const vorlagen = (tpls ?? []).map((t) => `${t.name}: ${t.trigger}${t.day_offset ? ` ${t.day_offset > 0 ? "+" : ""}${t.day_offset} Tage` : ""}${t.send_hour != null ? ` ${t.send_hour} Uhr` : ""}${t.active ? "" : " (inaktiv)"}`);
+  return {
+    heute: today,
+    fakten: { wohnungen: "3 Ferienwohnungen 'Wohlfühl Oase' in Goslar: Jürgenohl = la forêt No 1, Marktstraße = le soleil No 2, Schilderstraße = la barrèt No 3", checkin: "ab 16:00", checkout: "bis 10:00", reinigung_kosten_pro_abreise: cv("cleaning_cost"), smoobu_kosten_monat: cv("smoobu_monthly"), putzfirma: "Bestfriends Goslar", parken: "Schilderstraße 10 €/Nacht (100 € bei verlorenem Parkticket), Jürgenohl privater Parkplatz 5 €/Nacht, Marktstraße Karte/Route; Zahlung PayPal kodi.living24@gmail.com oder bar", portal: "https://kodi-ferienwohnungen.github.io/cockpit/" },
+    team: (cl ?? []).filter((c) => c.active).map((c) => ({ name: c.name, tel: c.phone })),
+    belegung, frueher, monatszahlen, frei, reinigung, infotexte, automatische_nachrichten: vorlagen,
+  };
 }
 
 const TPL = {
@@ -199,9 +230,9 @@ async function handle(from: string, text: string) {
         "- time_answer: Daniel bestätigt oder lehnt eine offene Check-in/Check-out-Anfrage ab. event_id, accept, time (HH:MM), und text = Nachricht an den Gast.\n" +
         "- book: Daniel will den Kalender einer Wohnung blocken, also eine eigene Buchung eintragen (z. B. 'am 28.12. für 3 Nächte Familie Meier mit 2 Kindern in die Marktstraße') oder eine Sperre ohne Gast (kind block, z. B. Eigennutzung, Renovierung). apartment_id ist eine der Wohnungen " + JSON.stringify(APTS) + ". arrival und departure als YYYY-MM-DD; departure ist der Abreisetag. Nennt Daniel nur einen Tag, ist es 1 Nacht. Liegt ein Datum ohne Jahr in der Vergangenheit, nimm das nächste Jahr. Familie X ohne Vornamen: last_name X, first_name leer. adults/children als Zahlen (Familie ohne Angabe: adults 2; sonst unbekannt = 0). price_per_night in Euro pro Nacht (Gesamtpreis durch Nächte teilen; 'kostenlos'/'umsonst' = 0; nicht genannt = -1). Ist schon ein Buchungs-Entwurf offen (type book_draft) und Daniel liefert fehlende Angaben nach, gib wieder book mit allen Angaben aus dem Entwurf plus den neuen zurück. text: kurze Notiz zur Buchung (z. B. Hund, Bekannte), sonst leer. Fehlt die Wohnung oder der Zeitraum, nimm info und frag nach.\n" +
         "- confirm / cancel: Daniel bestätigt oder verwirft die vorgeschlagene Aktion.\n" +
-        "- info: alles andere: Fragen zum Portal (Belegung, was ist frei, Kalender, Auslastung, Dienstplan/Reinigungsplan, wer putzt wann, Gäste, Hinweise, offene Nachrichten oder Anfragen) und Unklarheiten. Beantworte sie in reply auf Deutsch ausschließlich mit den Daten aus dem Portal-Überblick unten, nichts erfinden; fehlt etwas, sag es. Format für WhatsApp: kurz, übersichtlich, *fett* für Überschriften, eine Zeile pro Eintrag, Datum als TT.MM., Wohnungen mit Straßennamen, passende Emojis sparsam. Kalender oder Dienstplan ohne Zeitraum: die nächsten 14 Tage. Höchstens etwa 2500 Zeichen.\n" +
+        "- info: alles andere: jede Frage zum Portal (Belegung, was ist frei, Kalender, Auslastung, Umsatz, Ergebnis, Provisionen, Kanäle, Vergleiche zwischen Monaten oder Wohnungen, Durchschnittspreis pro Nacht, Dienstplan/Reinigungsplan, wer putzt wann, Team, Gäste und ihre Kontaktdaten, Hinweise, Infotexte wie WLAN oder Parken, automatische Nachrichten, offene Nachrichten oder Anfragen) und Unklarheiten. Rechne selbst, wenn nötig (Summen, Durchschnitte, Prozente), und nenne kurz die Grundlage. Antworte in reply auf Deutsch ausschließlich mit den Daten aus dem Portal-Überblick unten, nichts erfinden; fehlt etwas, sag es ehrlich. Umsatz zählt nach Abreisemonat wie im Cockpit. Format für WhatsApp: kurz, übersichtlich, *fett* für Überschriften, eine Zeile pro Eintrag, Datum als TT.MM., Wohnungen mit Straßennamen, passende Emojis sparsam. Kalender oder Dienstplan ohne Zeitraum: die nächsten 14 Tage. Höchstens etwa 2500 Zeichen.\n" +
         "booking_id muss aus den offenen Unterhaltungen oder dem Kontext stammen. Ist unklar, welcher Gast gemeint ist, nimm info und frag nach. Wenn eine vorgeschlagene Aktion offen ist und Daniel Änderungen wünscht, erzeuge dieselbe Aktion neu mit geändertem Text.",
-      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nPortal-Überblick (Belegung der nächsten 90 Tage, freie Zeiträume, Reinigungsplan 21 Tage): ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
+      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nPortal-Überblick (Buchungen ca. 13 Monate zurück und 12 voraus, Monatszahlen, freie Zeiträume, Reinigungsplan 30 Tage, Team, Infotexte): ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
       {
         type: "object", additionalProperties: false,
         properties: {

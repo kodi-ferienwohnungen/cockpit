@@ -48,7 +48,7 @@ export async function claudeJson<T>(system: string, user: string, schema: Record
     model: "claude-opus-5-5",
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default", // bei einer Ablehnung übernimmt automatisch ein anderes Modell
-    max_tokens: 4000,
+    max_tokens: 8000,
     system,
     output_config: { effort, format: { type: "json_schema", schema } },
     messages: [{ role: "user", content: user }],
