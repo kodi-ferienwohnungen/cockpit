@@ -31,8 +31,15 @@ async function autoReply(replies: Record<string, any>[], id: number, b: Record<s
   const rep = replies.find((x) => Number(x.id) === id);
   if (!rep || !b || b.departure < new Date().toISOString().slice(0, 10)) return;
   const body = String(rep.bodies?.[String(b.apartment?.id)] || rep.bodies?.default || "").trim();
-  if (!body) return;
   const { data: before } = await admin.from("auto_reply_log").select("id").eq("reply_id", id).eq("booking_id", bookingId).eq("ok", true).maybeSingle();
+  // Thema mit WhatsApp-Hinweis an einen Inhaber (z. B. Gästekarte fehlt -> Simon), einmal pro Buchung
+  if (rep.notify_owner && !before) {
+    const c = await config();
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/wa-notify?token=${encodeURIComponent(c.webhook_token)}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to: rep.notify_owner, text: `${rep.name}: ${b["guest-name"] ?? "Ein Gast"} (${short(b.apartment?.name)}, Anreise ${fmt(b.arrival)}) hat nochmal nachgehakt: "${text.replace(/\s+/g, " ").slice(0, 300)}"` }) }).catch((e) => { console.error("wa-notify", (e as Error).message); return null; });
+    if (!body) { await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500), ok: !!r?.ok, error: r?.ok ? null : "WhatsApp-Hinweis fehlgeschlagen" }); return; }
+  }
+  if (!body) return;
   if (before) {
     await notify(["owner"], `Gast fragt nochmal: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)}) hat die automatische Antwort schon bekommen. Bitte selbst antworten.`, "./#posteingang");
     return;
@@ -69,7 +76,7 @@ async function handleMessage(d: Record<string, any>) {
   await notify(["owner"], `Neue Nachricht: ${b?.["guest-name"] ?? "Gast"}`, String(m.message).slice(0, 140), "./#posteingang");
 
   // Aktive automatische Antworten (z. B. WLAN) als Themen für die KI
-  const { data: replies } = await admin.from("auto_replies").select("id,name,description,bodies").eq("active", true);
+  const { data: replies } = await admin.from("auto_replies").select("id,name,description,bodies,notify_owner").eq("active", true);
   const topics = (replies ?? []).map((x) => ({ id: String(x.id), text: x.description }));
   const r = await claudeJson<Req>(
     "Du prüfst Nachrichten von Ferienwohnungsgästen. Erkenne, ob der Gast eine andere Check-in-Zeit (früher oder später anreisen) oder Check-out-Zeit (früher oder später abreisen) wünscht oder danach fragt. " +
