@@ -430,7 +430,7 @@ function renderPlan() {
     const head = c.date !== last ? `<h3 style="margin:18px 0 4px">${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</h3>` : "";
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
-    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(c.cleanStart || c.checkout)}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
+    const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(startOf(c))}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
     return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div></div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   renderPlanCal();
@@ -443,6 +443,7 @@ try { planMode = localStorage.getItem("kodi-planmode"); } catch {}
 const aptKey = (n) => { const s = String(n || "").toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
 const flatLabel = (n) => short(n).replace(/\s*No\.?°?\s*\d+\s*$/i, "").replace(/^(la|le|les)\s+/i, "");
 const hm = (t) => String(t || "").replace(/:00$/, "");
+const startOf = (c) => c.cleanStart || (c.checkout && c.checkout !== "00:00" ? c.checkout : "10:00");
 function renderPlanCal() {
   const mode = planMode || (role === "cleaning" ? "kal" : "list");
   document.querySelectorAll(".plan-mode .btn").forEach((b) => b.classList.toggle("pri", b.dataset.mode === mode));
@@ -464,20 +465,20 @@ function renderPlanCal() {
     const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k);
     const cs = p.filter((c) => Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))).filter((c) => c.date === k);
     const td = k === iso(D0);
-    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(c.cleanStart || c.checkout))}</small></button>`).join("")}</td>`;
+    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}</small></button>`).join("")}</td>`;
   }).join("")}</tr>`).join("");
   const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
   const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
   const pm = person ? team.find((t) => t.id === Number(f)) : null;
   const ph = String(pm?.phone || "").replace(/[^\d+]/g, "").replace(/^00/, "+").replace(/^0/, "+49").replace(/^\+/, "");
-  const shareText = person ? `Hallo ${person}, hier ist dein Reinigungsplan für ${fmt(first, { month: "long", year: "numeric" })}:\n\n` + inMonth.map((c) => `${fmt(parse(c.date), { weekday: "short", day: "2-digit", month: "2-digit" })}  ${short(c.apartment)} ab ${c.cleanStart || c.checkout} Uhr${c.sameDay ? ` (neue Gäste ab ${c.nextCheckin})` : ""}${c.nextGuests ? `, ${c.nextGuests} Pers.` : ""}${c.hint || c.nextHint ? `\n   ⚠️ ${c.hint || c.nextHint}` : ""}`).join("\n") + (inMonth.length ? "" : "Keine Reinigungen.") : "";
-  const mlist = person ? `<div class="plan-head" style="margin:16px 0 4px"><h3 style="margin:0">Plan von ${esc(person)} im ${esc(fmt(first, { month: "long" }))}</h3><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(shareText)}">Per WhatsApp schicken</a><button type="button" class="btn" id="plan-copy">Text kopieren</button><button type="button" class="btn" data-all>Alle Reinigungen</button></div>` + (inMonth.map((c) => `<div class="row"><div class="t">${esc(fmt(parse(c.date), { weekday: "short", day: "numeric", month: "numeric" }))} · ${esc(short(c.apartment))}<small>ab ${esc(c.cleanStart || c.checkout)}${c.sameDay ? ` · neue Gäste ab ${esc(c.nextCheckin)}` : ""}${c.nextGuests ? ` · ${esc(c.nextGuests)} Pers.` : ""}</small>${c.hint || c.nextHint ? `<span class="hint">⚠️ ${esc(c.hint || c.nextHint)}</span>` : ""}</div></div>`).join("") || '<p class="empty">Keine Reinigungen in diesem Monat.</p>') : "";
+  const shareText = person ? `Hallo ${person}, hier ist dein Reinigungsplan für ${fmt(first, { month: "long", year: "numeric" })}:\n\n` + inMonth.map((c) => `${fmt(parse(c.date), { weekday: "short", day: "2-digit", month: "2-digit" })}  ${short(c.apartment)} ab ${startOf(c)} Uhr${c.sameDay ? ` (neue Gäste ab ${c.nextCheckin})` : ""}${c.nextGuests ? `, ${c.nextGuests} Pers.` : ""}${c.hint || c.nextHint ? `\n   ⚠️ ${c.hint || c.nextHint}` : ""}`).join("\n") + (inMonth.length ? "" : "Keine Reinigungen.") : "";
+  const mlist = person ? `<div class="plan-head" style="margin:16px 0 4px"><h3 style="margin:0">Plan von ${esc(person)} im ${esc(fmt(first, { month: "long" }))}</h3><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(shareText)}">Per WhatsApp schicken</a><button type="button" class="btn" id="plan-copy">Text kopieren</button><button type="button" class="btn" data-all>Alle Reinigungen</button></div>` + (inMonth.map((c) => `<div class="row"><div class="t">${esc(fmt(parse(c.date), { weekday: "short", day: "numeric", month: "numeric" }))} · ${esc(short(c.apartment))}<small>ab ${esc(startOf(c))}${c.sameDay ? ` · neue Gäste ab ${esc(c.nextCheckin)}` : ""}${c.nextGuests ? ` · ${esc(c.nextGuests)} Pers.` : ""}</small>${c.hint || c.nextHint ? `<span class="hint">⚠️ ${esc(c.hint || c.nextHint)}</span>` : ""}</div></div>`).join("") || '<p class="empty">Keine Reinigungen in diesem Monat.</p>') : "";
   const oldBox = $("plan-cal").querySelector(".pcal"), keepX = oldBox && oldBox.dataset.m === `${y}-${m}` ? oldBox.scrollLeft : null;
   $("plan-cal").innerHTML = `${person ? `<div class="pc-back"><button type="button" class="btn" data-all>← Zurück zu allen Reinigungen</button></div>` : ""}<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${person ? esc(person) + ": " : ""}${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
     <div class="pc-legend"><span><i class="occ"></i>Gäste in der Wohnung</span><span><i class="none"></i>Noch niemand eingeteilt</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
     <div class="cal pcal" data-m="${y}-${m}"><table>${h}</table></div>
     ${mlist}
-    <p class="sub">Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste, dort teilt man Putzkraft und Uhrzeit ein.</p>`;
+    <p class="sub">Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen zum Einteilen von Putzkraft und Uhrzeit.</p>`;
   // zum heutigen Tag scrollen (bzw. Position behalten)
   const box = $("plan-cal").querySelector(".pcal"), cw = box.querySelector("tr").cells[1]?.offsetWidth || 70;
   box.scrollLeft = keepX ?? (y === D0.getFullYear() && m === D0.getMonth() ? Math.max(0, (D0.getDate() - 3) * cw) : 0);
@@ -493,10 +494,36 @@ $("plan-cal").addEventListener("click", (e) => {
   if (e.target.closest("[data-all]")) { $("plan-filter").value = ""; renderPlan(); $("plan-cal").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
   if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
   const ch = e.target.closest(".cb"); if (!ch) return;
+  const cl = (data.cleaning ?? []).find((x) => String(x.id) === ch.dataset.id);
+  if (cl && team.length) return openAssign(cl);
   planMode = "list"; renderPlanCal();
   const row = $("clean-" + ch.dataset.id); if (!row) return;
   row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
 });
+// Reinigung direkt im Kalender einteilen (Putzkraft und Uhrzeit)
+function openAssign(c) {
+  const opts = `<option value="">Noch niemand</option>` + team.map((m) => `<option value="${m.id}"${m.id === c.cleanerId ? " selected" : ""}>${esc(m.name)}</option>`).join("");
+  const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste am selben Tag ab ${esc(c.nextCheckin)}` : `Nächste Anreise ${esc(fmtS(c.nextArrival))}`) + (c.nextGuests ? ` · ${esc(c.nextGuests)} Pers.` : "") : "Danach keine Buchung";
+  $("dlg-body").innerHTML = `<h2>${esc(short(c.apartment))}</h2><p class="sub">Reinigung am ${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}<br>Abreise bis ${esc(c.checkout && c.checkout !== "00:00" ? c.checkout : "10:00")}<br>${nxt}</p>
+    ${c.hint || c.nextHint ? `<p class="hint">⚠️ ${esc(c.hint || c.nextHint)}</p>` : ""}
+    <label class="fld">Wer putzt?<select id="as-who">${opts}</select></label>
+    <label class="fld">Ab wann?<select id="as-at">${timeOpts(startOf(c))}</select></label>
+    <div class="dlg-act"><button type="button" class="btn pri" id="as-save">Speichern</button><button type="button" class="btn" id="as-list">In der Liste zeigen</button></div><p class="msg" id="as-msg"></p>`;
+  $("dlg").showModal();
+  $("as-list").addEventListener("click", () => {
+    $("dlg").close(); planMode = "list"; renderPlanCal();
+    const row = $("clean-" + c.id); if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000); }
+  });
+  $("as-save").addEventListener("click", async (e) => {
+    const who = $("as-who").value, at = $("as-at").value, before = [c.cleanerId ?? null, c.cleanStart ?? null];
+    c.cleanerId = who ? Number(who) : null; c.cleanStart = at || null;
+    e.target.disabled = true; $("as-msg").textContent = "Speichere …";
+    try {
+      await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId, start_time: c.cleanStart, note: c.cleanNote ?? null }) });
+      $("dlg").close(); renderPlan(); renderPlanCal();
+    } catch (err) { [c.cleanerId, c.cleanStart] = before; e.target.disabled = false; $("as-msg").textContent = "Speichern hat nicht geklappt: " + err.message; }
+  });
+}
 $("plan").addEventListener("change", async (e) => {
   const s = e.target.closest("select.who, select.at"); if (!s) return;
   const c = data.cleaning.find((x) => String(x.id) === s.dataset.id); if (!c) return;

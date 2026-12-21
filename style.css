@@ -306,3 +306,7 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .pcal td{position:relative}
 .herecell{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--acc);animation:herepulse 2s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.herecell{animation:none}}
+
+/* Einteilen-Dialog im Reinigungskalender */
+.fld{display:grid;gap:6px;margin:14px 0 0;font-weight:600;font-size:14px}
+.fld select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
