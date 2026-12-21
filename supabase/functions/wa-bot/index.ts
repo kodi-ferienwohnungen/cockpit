@@ -52,13 +52,14 @@ async function snapshot() {
   }
   const bookings = all.filter((b) => b.type !== "cancellation").sort((a, b) => a.arrival.localeCompare(b.arrival));
   const real = bookings.filter((b) => !b["is-blocked-booking"]);
-  const [{ data: asg }, { data: cl }, { data: notes }, { data: cfgRows }, { data: ars }, { data: tpls }] = await Promise.all([
+  const [{ data: asg }, { data: cl }, { data: notes }, { data: cfgRows }, { data: ars }, { data: tpls }, { data: extras }] = await Promise.all([
     admin.from("cleaning_assignments").select("booking_id,cleaner_id,start_time").in("booking_id", bookings.filter((b) => b.departure >= addDays(today, -30)).map((b) => b.id)),
     admin.from("cleaners").select("id,name,phone,active"),
     admin.from("booking_notes").select("booking_id,note").gte("departure", addDays(today, -30)),
     admin.from("app_config").select("key,value").in("key", ["smoobu_monthly", "cleaning_cost"]),
     admin.from("auto_replies").select("name,active,bodies"),
     admin.from("msg_templates").select("name,trigger,day_offset,send_hour,active"),
+    admin.from("cleaning_extras").select("cleaning_date,amount,reason,apartment,created_by").gte("cleaning_date", from),
   ]);
   const cv = (k: string) => Number((cfgRows ?? []).find((r) => r.key === k)?.value ?? 0) || 0;
   const cname = new Map((cl ?? []).map((c) => [c.id, c.name]));
@@ -83,10 +84,12 @@ async function snapshot() {
     const ch = b.channel?.name ?? "?"; m.kanaele[ch] = (m.kanaele[ch] ?? 0) + 1;
     for (let d = b.arrival; d < b.departure; d = addDays(d, 1)) { const x = mk(d.slice(0, 7)); const s = STREET[String(b.apartment?.id)]?.split(" ")[0] ?? "?"; x.naechte[s] = (x.naechte[s] ?? 0) + 1; }
   }
+  const exBy: Record<string, number> = {};
+  for (const e of extras ?? []) exBy[String(e.cleaning_date).slice(0, 7)] = (exBy[String(e.cleaning_date).slice(0, 7)] ?? 0) + Number(e.amount);
   const monatszahlen = Object.keys(months).sort().map((k) => {
-    const m = months[k], days = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), tot = Object.values(m.naechte as Record<string, number>).reduce((a, b) => a + b, 0);
-    const netto = m.umsatz - m.provision, ergebnis = netto - m.reinigungen * cv("cleaning_cost") - cv("smoobu_monthly");
-    return { monat: k, buchungen_abreise: m.buchungen, umsatz: Math.round(m.umsatz), provision: Math.round(m.provision), nach_provision: Math.round(netto), reinigungskosten: m.reinigungen * cv("cleaning_cost"), smoobu: cv("smoobu_monthly"), ergebnis: Math.round(ergebnis), naechte_belegt: m.naechte, auslastung_prozent: Math.round((tot / (days * 3)) * 100), kanaele: m.kanaele };
+    const m = months[k], ex = exBy[k] ?? 0, days = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), tot = Object.values(m.naechte as Record<string, number>).reduce((a, b) => a + b, 0);
+    const netto = m.umsatz - m.provision, ergebnis = netto - m.reinigungen * cv("cleaning_cost") - ex - cv("smoobu_monthly");
+    return { monat: k, buchungen_abreise: m.buchungen, umsatz: Math.round(m.umsatz), provision: Math.round(m.provision), nach_provision: Math.round(netto), reinigungskosten: m.reinigungen * cv("cleaning_cost"), reinigung_mehraufwand: Math.round(ex * 100) / 100, smoobu: cv("smoobu_monthly"), ergebnis: Math.round(ergebnis), naechte_belegt: m.naechte, auslastung_prozent: Math.round((tot / (days * 3)) * 100), kanaele: m.kanaele };
   });
   // Freie Zeiträume je Wohnung bis 365 Tage voraus
   const frei: Record<string, string[]> = {};
@@ -111,6 +114,7 @@ async function snapshot() {
     fakten: { wohnungen: "3 Ferienwohnungen 'Wohlfühl Oase' in Goslar: Jürgenohl = la forêt No 1, Marktstraße = le soleil No 2, Schilderstraße = la barrèt No 3", checkin: "ab 16:00", checkout: "bis 10:00", reinigung_kosten_pro_abreise: cv("cleaning_cost"), smoobu_kosten_monat: cv("smoobu_monthly"), putzfirma: "Bestfriends Goslar", parken: "Schilderstraße 10 €/Nacht (100 € bei verlorenem Parkticket), Jürgenohl privater Parkplatz 5 €/Nacht, Marktstraße Karte/Route; Zahlung PayPal kodi.living24@gmail.com oder bar", portal: "https://kodi-ferienwohnungen.github.io/cockpit/" },
     team: (cl ?? []).filter((c) => c.active).map((c) => ({ id: c.id, name: c.name, tel: c.phone })),
     belegung, frueher, monatszahlen, frei, reinigung, infotexte, automatische_nachrichten: vorlagen,
+    reinigung_mehraufwand: (extras ?? []).map((e) => `${e.cleaning_date} ${e.apartment ?? ""}: ${e.amount} € (${e.reason}, von ${e.created_by ?? "?"})`),
   };
 }
 
@@ -405,9 +409,45 @@ async function cleanerOf(c: Record<string, string>, phone: string): Promise<Clea
   const hit = (data ?? []).find((x) => x.phone && normPhone(x.phone) === phone);
   return hit ? { id: hit.id, name: hit.name, phone } : null;
 }
+// Reinigungs-Abrechnung eines Monats (jede Abreise = eine Reinigung, plus Mehraufwand)
+async function cleaningMonth(ym: string) {
+  const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const first = `${ym}-01`, last = addDays(mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, "0")}-01`, -1);
+  const all: any[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await smoobu("GET", "/api/reservations", { departureFrom: first, departureTo: last, pageSize: "100", page: String(page) });
+    all.push(...(r?.bookings ?? []));
+    if (page >= Number(r?.page_count ?? 1)) break;
+  }
+  const list = all.filter((b) => b.type !== "cancellation" && !b["is-blocked-booking"] && b.departure >= first && b.departure <= last).sort((a, b) => a.departure.localeCompare(b.departure));
+  const [{ data: asg }, { data: cl }, { data: ex }, { data: cc }] = await Promise.all([
+    admin.from("cleaning_assignments").select("booking_id,cleaner_id").in("booking_id", list.map((b) => b.id).concat([0])),
+    admin.from("cleaners").select("id,name"),
+    admin.from("cleaning_extras").select("id,booking_id,apartment,cleaning_date,amount,reason,created_by").gte("cleaning_date", first).lte("cleaning_date", last).order("cleaning_date"),
+    admin.from("app_config").select("value").eq("key", "cleaning_cost").maybeSingle(),
+  ]);
+  const price = Number(cc?.value ?? 0) || 0, cname = new Map((cl ?? []).map((c) => [c.id, c.name]));
+  const by: Record<string, number> = {};
+  for (const b of list) { const a = (asg ?? []).find((x) => Number(x.booking_id) === Number(b.id)); const n = a?.cleaner_id ? cname.get(a.cleaner_id) ?? "?" : "nicht eingeteilt"; by[n] = (by[n] ?? 0) + 1; }
+  const extraSum = (ex ?? []).reduce((t, e) => t + Number(e.amount), 0);
+  return { monat: ym, anzahl: list.length, preis_je_reinigung: price, grundbetrag: list.length * price, mehraufwand: (ex ?? []).map((e) => ({ tag: e.cleaning_date, wohnung: e.apartment, betrag: Number(e.amount), grund: e.reason, von: e.created_by })), mehraufwand_summe: extraSum, gesamt: list.length * price + extraSum, je_kraft: by };
+}
+const ymOf = (d: string) => d.slice(0, 7);
+const prevYm = (ym: string) => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; };
+const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+function monthText(m: Awaited<ReturnType<typeof cleaningMonth>>) {
+  return `*Reinigungen ${monthName(m.monat)}*\n🧹 ${m.anzahl} Reinigungen × ${eur(m.preis_je_reinigung)} = ${eur(m.grundbetrag)}\n` +
+    (m.mehraufwand.length ? `➕ Mehraufwand ${eur(m.mehraufwand_summe)}:\n${m.mehraufwand.map((e) => `• ${de(e.tag)} ${String(e.wohnung ?? "").split(" ")[0]}: ${eur(e.betrag)} (${e.grund})`).join("\n")}\n` : "➕ Kein Mehraufwand\n") +
+    `*Gesamt: ${eur(m.gesamt)}*\n👥 ${Object.entries(m.je_kraft).map(([k, v]) => `${k} ${v}`).join(", ")}`;
+}
+
 async function cleanerSnapshot() {
   const s: any = await snapshot();
+  const today = berlinToday();
+  const [cur, prev] = await Promise.all([cleaningMonth(ymOf(today)), cleaningMonth(prevYm(ymOf(today)))]).catch(() => [null, null]);
   return {
+    abrechnung: { aktueller_monat: cur, vormonat: prev },
+    letzte_reinigungen: (s.belegung ?? []).filter((b: any) => !b.gesperrt && b.ab < today && b.ab >= addDays(today, -30)).map((b: any) => ({ booking_id: b.id, tag: b.ab, wohnung: b.wohnung, gast: b.gast })),
     heute: s.heute,
     wohnungen: "Jürgenohl, Marktstraße, Schilderstraße (Goslar). Check-in ab 16:00, Check-out bis 10:00.",
     belegung: (s.belegung ?? []).map((b: any) => b.gesperrt ? { wohnung: b.wohnung, an: b.an, ab: b.ab, gesperrt: true }
@@ -448,6 +488,14 @@ async function applyAssign(p: Record<string, any>, cl: Cleaner) {
   return `Erledigt ✅ Einteilung geändert:\n${(p.changes as Change[]).map(changeLine).join("\n")}\n\nDie Putzkalender der Kräfte aktualisieren sich automatisch.`;
 }
 
+async function applyExtra(p: Record<string, any>, cl: Cleaner) {
+  const { error } = await admin.from("cleaning_extras").insert({ booking_id: p.booking_id, apartment: p.wohnung, cleaning_date: p.tag, amount: p.amount, reason: p.reason, created_by: cl.name });
+  if (error) return `Das hat nicht geklappt (${error.message.slice(0, 100)}).`;
+  await admin.from("wa_bot_log").insert({ phone: cl.phone, direction: "action", body: `${cl.name}: Mehraufwand ${eur(p.amount)} für ${p.wohnung} ${de(p.tag)} (${p.reason})` });
+  await notify(["owner"], `Mehraufwand Reinigung: ${String(p.wohnung).split(" ")[0]}`, `${cl.name}: ${eur(p.amount)} am ${de(p.tag)} (${p.reason})`, "./#umsatz");
+  return `Erledigt ✅ Mehraufwand ${eur(p.amount)} für ${String(p.wohnung).split(" ")[0]} am ${de(p.tag)} eingetragen (${p.reason}). Er erscheint in der Monatsabrechnung.`;
+}
+
 async function handleCleaner(cl: Cleaner, text: string) {
   const from = cl.phone;
   const { data: st } = await admin.from("wa_bot_state").select("*").eq("phone", from).maybeSingle();
@@ -456,26 +504,40 @@ async function handleCleaner(cl: Cleaner, text: string) {
   try {
     if (pending?.type === "clean_answer" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await cleanerAnswer(pending, cl)); }
     if (pending?.type === "assign" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await applyAssign(pending, cl)); }
+    if (pending?.type === "extra" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await applyExtra(pending, cl)); }
     if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts geändert."); }
     const [evs, hist, snap] = await Promise.all([
       admin.from("events").select("id,apartment,time_type,requested_time,guest_message,arrival,departure,status").eq("kind", "time_request").or("status.is.null,status.eq.open").gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).then((r) => r.data ?? []),
       admin.from("wa_bot_log").select("direction,body").eq("phone", from).order("id", { ascending: false }).limit(8).then((r) => (r.data ?? []).reverse()),
       cleanerSnapshot().catch((e) => ({ fehler: String((e as Error).message).slice(0, 200) })),
     ]);
-    const plan = await claudeJson<{ action: "info" | "time_answer" | "assign" | "confirm" | "cancel"; event_id: string; accept: boolean; time: string; reply: string; changes: { booking_id: string; cleaner_id: number; start_time: string }[] }>(
+    const plan = await claudeJson<{ action: "info" | "time_answer" | "assign" | "extra" | "confirm" | "cancel"; event_id: string; accept: boolean; time: string; reply: string; amount: number; reason: string; booking_id: string; changes: { booking_id: string; cleaner_id: number; start_time: string }[] }>(
       `Du bist der WhatsApp-Assistent der Reinigungsfirma für die Ferienwohnungen KoDi in Goslar. Es schreibt ${cl.name} von der Reinigung. Wähle eine Aktion:\n` +
         "- info: Fragen zu Belegung, Kalender, wer wann anreist/abreist, Gästeanzahl, Reinigungsplan, wer putzt wann, Hinweise zu Gästen, freie Zeiträume. Antworte in reply kurz auf Deutsch, nur mit den Daten unten, Datum als TT.MM., Wohnungen mit Straßennamen, *fett* für Überschriften, höchstens etwa 2000 Zeichen. Ohne Zeitraum: die nächsten 14 Tage. " +
         "Preise, Umsätze, Provisionen, Buchungskanäle, Telefonnummern und E-Mails von Gästen hast du nicht und gibst du nie heraus; sag freundlich, dass das nur die Inhaber sehen. Gäste anschreiben, Buchungen oder Preise ändern geht hier nicht; verweise auf Daniel.\n" +
         "- time_answer: Bestätigen oder Ablehnen einer offenen Check-in/Check-out-Anfrage (event_id, accept, time HH:MM).\n" +
-        "- assign: Reinigungskräfte einteilen, tauschen, austragen oder die Uhrzeit einer Reinigung ändern. changes = Liste je betroffener Reinigung aus dem Reinigungsplan: booking_id (aus reinigung), cleaner_id (id aus team; 0 = niemand; -1 = unverändert), start_time (HH:MM; leer = unverändert; 'keine' = Uhrzeit entfernen). Tauschen = zwei Einträge. Ist unklar, welche Reinigung oder Person gemeint ist, nimm info und frag nach.\n- confirm / cancel: Bestätigen oder Verwerfen der vorgeschlagenen Aktion.",
+        "- assign: Reinigungskräfte einteilen, tauschen, austragen oder die Uhrzeit einer Reinigung ändern. changes = Liste je betroffener Reinigung aus dem Reinigungsplan: booking_id (aus reinigung), cleaner_id (id aus team; 0 = niemand; -1 = unverändert), start_time (HH:MM; leer = unverändert; 'keine' = Uhrzeit entfernen). Tauschen = zwei Einträge. Ist unklar, welche Reinigung oder Person gemeint ist, nimm info und frag nach.\n" +
+        "- extra: Mehraufwand (Zusatzkosten) für eine Reinigung eintragen, z. B. 'Marktstraße gestern 25 Euro extra, Hund, alles voller Haare'. booking_id aus reinigung oder letzte_reinigungen, amount in Euro, reason = kurzer Grund. Fehlt Betrag oder Grund, nimm info und frag nach.\n" +
+        "Fragen zur Abrechnung (Anzahl Reinigungen, Mehraufwand, Summe im Monat) beantwortest du mit info aus abrechnung.\n- confirm / cancel: Bestätigen oder Verwerfen der vorgeschlagenen Aktion.",
       `Offene Zeit-Anfragen: ${JSON.stringify(evs)}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nÜberblick: ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von ${cl.name}: ${text}`,
-      { type: "object", additionalProperties: false, properties: { action: { type: "string", enum: ["info", "time_answer", "assign", "confirm", "cancel"] }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" }, reply: { type: "string" },
-        changes: { type: "array", items: { type: "object", additionalProperties: false, properties: { booking_id: { type: "string" }, cleaner_id: { type: "integer" }, start_time: { type: "string" } }, required: ["booking_id", "cleaner_id", "start_time"] } } }, required: ["action", "event_id", "accept", "time", "reply", "changes"] }, "medium");
+      { type: "object", additionalProperties: false, properties: { action: { type: "string", enum: ["info", "time_answer", "assign", "extra", "confirm", "cancel"] }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" }, reply: { type: "string" }, amount: { type: "number" }, reason: { type: "string" }, booking_id: { type: "string" },
+        changes: { type: "array", items: { type: "object", additionalProperties: false, properties: { booking_id: { type: "string" }, cleaner_id: { type: "integer" }, start_time: { type: "string" } }, required: ["booking_id", "cleaner_id", "start_time"] } } }, required: ["action", "event_id", "accept", "time", "reply", "amount", "reason", "booking_id", "changes"] }, "medium");
     if (!plan) return await sendText(from, "Die KI ist gerade nicht erreichbar. Bitte im Cockpit nachsehen: https://kodi-ferienwohnungen.github.io/cockpit/");
     if (plan.action === "confirm") {
       if (pending?.type === "assign") { await save({ pending: null }); return await sendText(from, await applyAssign(pending, cl)); }
+      if (pending?.type === "extra") { await save({ pending: null }); return await sendText(from, await applyExtra(pending, cl)); }
       if (pending?.type !== "clean_answer") return await sendText(from, "Es gibt gerade nichts zu bestätigen.");
       await save({ pending: null }); return await sendText(from, await cleanerAnswer(pending, cl));
+    }
+    if (plan.action === "extra") {
+      const s: any = snap;
+      const r: any = [...(s.letzte_reinigungen ?? []), ...(s.reinigung ?? [])].find((x: any) => String(x.booking_id) === String(plan.booking_id));
+      if (!r) return await sendText(from, "Für welche Reinigung genau (Wohnung und Tag)?");
+      if (!(plan.amount > 0 && plan.amount <= 1000)) return await sendText(from, "Wie viel Euro Mehraufwand?");
+      if (!plan.reason.trim()) return await sendText(from, "Was war der Grund für den Mehraufwand?");
+      const p = { type: "extra", booking_id: Number(plan.booking_id), wohnung: r.wohnung, tag: r.tag, amount: Math.round(plan.amount * 100) / 100, reason: plan.reason.trim().slice(0, 200) };
+      await save({ pending: p });
+      return await sendText(from, `Ich trage Mehraufwand ein:\n🧹 ${String(r.wohnung).split(" ")[0]}, Reinigung am ${de(r.tag)}\n💶 ${eur(p.amount)}\n📝 ${p.reason}\n\nPasst das? Antworte mit *ok*.`);
     }
     if (plan.action === "assign") {
       const s: any = snap;
@@ -541,6 +603,17 @@ Deno.serve(async (req) => {
     // Nur lesen: freie Nächte (?free=1&apt=&from=&to=)
     if (u.searchParams.get("free") === "1") return Response.json(await freeNights(Number(u.searchParams.get("apt")), u.searchParams.get("from")!, u.searchParams.get("to")!));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
+    // Monatsabrechnung der Reinigung (?cleaning_month=YYYY-MM, ohne Wert = Vormonat; &send=1 schickt sie an die Reinigungskräfte)
+    if (u.searchParams.has("cleaning_month")) {
+      const ym = /^\d{4}-\d{2}$/.test(u.searchParams.get("cleaning_month") ?? "") ? u.searchParams.get("cleaning_month")! : prevYm(ymOf(berlinToday()));
+      const m = await cleaningMonth(ym);
+      if (u.searchParams.get("send") !== "1") return Response.json({ ...m, text: monthText(m) });
+      const ids = String(c.wa_bot_cleaner_ids ?? "").split(",").map((x) => Number(x.trim())).filter(Boolean);
+      const { data: cls } = ids.length ? await admin.from("cleaners").select("name,phone").eq("active", true).in("id", ids) : { data: [] };
+      const out = [];
+      for (const x of cls ?? []) if (x.phone) out.push(await infoTo({ name: x.name, phone: normPhone(x.phone) }, monthText(m)));
+      return Response.json(out);
+    }
     // Uhrzeit-Anfrage wurde von der Reinigung lange nicht bestätigt (aus reply-reminder)
     if (u.searchParams.get("notify") === "time_escalate" && req.method === "POST") {
       const { text } = await req.json();

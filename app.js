@@ -135,11 +135,11 @@ function render() {
 }
 
 // ---------- Umsatz (Monat wählbar, Jahresübersicht) ----------
-let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [], smoobuM = null, cleanC = null;
+let revY = D0.getFullYear(), revM = D0.getMonth(), revFlats = [], smoobuM = null, cleanC = null, revExtras = {};
 const revData = {}, revLoaded = {}, revStays = {};
 async function loadRev(y) {
   if (revLoaded[y]) return;
-  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revStays[y] = r.stays; revLoaded[y] = true; smoobuM = r.smoobuMonthly; cleanC = r.cleaningCost; renderRev(); }
+  try { const r = await api("?action=revenue&year=" + y); revData[y] = r.bookings; revStays[y] = r.stays; revLoaded[y] = true; revExtras[y] = r.extras || []; smoobuM = r.smoobuMonthly; cleanC = r.cleaningCost; renderRev(); }
   catch (e) { $("rev-note").textContent = "Umsatz konnte nicht geladen werden: " + e.message; }
 }
 function renderRev() {
@@ -149,14 +149,17 @@ function renderRev() {
   $("rev-note").textContent = revLoaded[revY] ? "" : "Lade Buchungen für " + revY + " …";
   $("rev-next").disabled = revY > D0.getFullYear() + 1;
   if (!all) { $("rev-kpis").innerHTML = ""; $("rev").innerHTML = ""; $("rev-year").innerHTML = ""; return; }
-  const cc = Number(cleanC) || 0, z = () => ({ air: 0, bkg: 0, dir: 0, fa: 0, fb: 0, n: 0 }), sum = (r) => r.air + r.bkg + r.dir, fee = (r) => r.fa + r.fb + r.n * cc;
+  const cc = Number(cleanC) || 0, z = () => ({ air: 0, bkg: 0, dir: 0, fa: 0, fb: 0, n: 0, ex: 0 }), sum = (r) => r.air + r.bkg + r.dir, fee = (r) => r.fa + r.fb + r.n * cc + r.ex;
+  const exs = revExtras[revY] || [];
   const add = (r, b) => { const k = chan(b); if (k === "blk") return; const p = Number(b.price) || 0, c = Number(b["commission-included"]) || 0; r[k] += p; r.n++; if (k === "air") r.fa += c; else if (k === "bkg") r.fb += c; };
   const sm = Number(smoobuM) || 0, past = (i) => new Date(revY, i, 1) <= D0 || all.some((b) => parse(b.departure).getMonth() === i);
   const months = [...Array(12)].map(z);
   all.forEach((b) => add(months[parse(b.departure).getMonth()], b));
+  exs.forEach((e) => { months[parse(e.cleaning_date).getMonth()].ex += Number(e.amount) || 0; });
   const netM = (i) => sum(months[i]) - fee(months[i]) - (sum(months[i]) || past(i) ? sm : 0);
   const inM = all.filter((b) => parse(b.departure).getMonth() === revM);
-  const rev = revFlats.map((f) => { const r = z(); r.id = f.id; inM.filter((b) => b.apartment?.id === f.id).forEach((b) => add(r, b)); return [short(f.name), r]; });
+  const exM = exs.filter((e) => parse(e.cleaning_date).getMonth() === revM);
+  const rev = revFlats.map((f) => { const r = z(); r.id = f.id; inM.filter((b) => b.apartment?.id === f.id).forEach((b) => add(r, b)); const ids = new Set(all.filter((b) => b.apartment?.id === f.id).map((b) => b.id)); r.ex = exM.filter((e) => ids.has(e.booking_id)).reduce((t, e) => t + Number(e.amount), 0); return [short(f.name), r]; });
   // Auslastung: gebuchte Nächte im Monat / Tage im Monat (je Wohnung)
   const stays = revStays[revY] || all.map((b) => ({ a: b.apartment?.id, from: b.arrival, to: b.departure }));
   const dim = (i) => new Date(revY, i + 1, 0).getDate();
@@ -166,10 +169,12 @@ function renderRev() {
   const yDays = [...Array(12)].reduce((s, _, i) => s + dim(i), 0), yOcc = pct([...Array(12)].reduce((s, _, i) => s + occN(i), 0), yDays * nf);
   const k = months[revM], tot = sum(k), nts = inM.reduce((s, b) => s + nights(b), 0), max = Math.max(1, ...rev.map(([, r]) => sum(r)));
   const yNet = months.reduce((s, _, i) => s + (sum(months[i]) ? netM(i) : 0), 0), yGross = months.reduce((s, r) => s + sum(r), 0);
-  $("rev-kpis").innerHTML = [[eur(netM(revM)), "Ergebnis " + fmt(d, { month: "long" }) + " nach Abgaben", 1], [eur(tot), "Umsatz brutto"], ["− " + eur(k.fa), "Airbnb-Gebühr"], ["− " + eur(k.fb), "Booking.com-Provision"], [`− ${eur(k.n * cc)}`, `${k.n} Reinigungen à ${eur(cc)}`], ["− " + eur(sm), "Smoobu"], [occM(revM), "Auslastung (" + occN(revM) + " von " + dim(revM) * nf + " Nächten)"]]
+  $("rev-kpis").innerHTML = [[eur(netM(revM)), "Ergebnis " + fmt(d, { month: "long" }) + " nach Abgaben", 1], [eur(tot), "Umsatz brutto"], ["− " + eur(k.fa), "Airbnb-Gebühr"], ["− " + eur(k.fb), "Booking.com-Provision"], [`− ${eur(k.n * cc + k.ex)}`, `${k.n} Reinigungen à ${eur(cc)}${k.ex ? ` + ${eur(k.ex)} Mehraufwand` : ""}`], ["− " + eur(sm), "Smoobu"], [occM(revM), "Auslastung (" + occN(revM) + " von " + dim(revM) * nf + " Nächten)"]]
     .map((x) => `<div class="kpi${x[2] ? " hot" : ""}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
   $("rev-sm").value = smoobuM ?? ""; $("rev-cc").value = cleanC ?? "";
   $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b title="Ergebnis nach Gebühren und Reinigungen (Smoobu anteilig)">${esc(eur(sum(r) - fee(r) - sm / Math.max(1, revFlats.length)))}<small>${esc(eur(sum(r)))} brutto · ${r.n} Reinig. · ${esc(pct(occN(revM, r.id), dim(revM)))} belegt</small></b></div>`).join("");
+  $("rev-clean").innerHTML = `<p class="sub">${k.n} Reinigungen à ${esc(eur(cc))} = ${esc(eur(k.n * cc))}${k.ex ? ` · Mehraufwand ${esc(eur(k.ex))}` : ""} · <b>gesamt ${esc(eur(k.n * cc + k.ex))}</b></p>` +
+    (exM.length ? exM.map((e) => `<div class="row"><span>${esc(fmt(parse(e.cleaning_date), { day: "2-digit", month: "2-digit" }))} · ${esc(String(e.apartment || "").split(" ")[0])}</span><span class="t">${esc(e.reason)}${e.created_by ? ` <small>(${esc(e.created_by)})</small>` : ""}</span><b>${esc(eur(Number(e.amount)))}</b></div>`).join("") : `<p class="empty">Kein Mehraufwand in diesem Monat.</p>`);
   const mx = Math.max(1, ...months.map(sum));
   $("rev-year-h").textContent = "Jahresübersicht " + revY;
   $("rev-year-sub").textContent = `Brutto ${eur(yGross)} · ${months.reduce((s, r) => s + r.n, 0)} Reinigungen · Auslastung ${yOcc} · nach Abgaben ${eur(yNet)}. Zahlen über den Balken: Ergebnis nach Abgaben. Tippe auf einen Monat, um ihn anzuzeigen.`;

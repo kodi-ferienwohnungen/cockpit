@@ -216,7 +216,9 @@ Deno.serve(async (req) => {
       const cv = (k: string) => Number((st ?? []).find((r) => r.key === k)?.value ?? 0) || 0;
       // Aufenthalte, die das Jahr berühren (für die Auslastung, auch über den Jahreswechsel)
       const stays = bookings.filter((b: any) => b.type !== "cancellation" && !b["is-blocked-booking"]).map((b: any) => ({ a: b.apartment?.id, from: b.arrival, to: b.departure }));
-      return json({ year: y, bookings: slim, stays, smoobuMonthly: cv("smoobu_monthly"), cleaningCost: cv("cleaning_cost") });
+      // Mehraufwand der Reinigung (von der Putzfirma per WhatsApp eingetragen)
+      const { data: extras } = await admin.from("cleaning_extras").select("id,booking_id,apartment,cleaning_date,amount,reason,created_by").gte("cleaning_date", `${y}-01-01`).lte("cleaning_date", `${y}-12-31`).order("cleaning_date");
+      return json({ year: y, bookings: slim, stays, smoobuMonthly: cv("smoobu_monthly"), cleaningCost: cv("cleaning_cost"), extras: extras ?? [] });
     }
     // Einstellung: monatliche Smoobu-Kosten (für das Ergebnis im Umsatz)
     if (action === "setting" && req.method === "POST") {
