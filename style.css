@@ -285,3 +285,14 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .cb.same{outline:2px solid var(--warm);outline-offset:1px}
 .pc-legend .occ{background:light-dark(#e3f2ec,#1a3029);border:1px solid var(--line)}.pc-legend .none{background:none;box-shadow:inset 0 0 0 2px var(--warm)}
 @media(max-width:860px){.pcal col{width:66px}.pcal col.cn{width:96px}.cb{font-size:11px;padding:4px 2px}}
+
+/* Heute im Buchungskalender deutlich markieren */
+.cal th.today{background:var(--acc);color:#fff;border-radius:10px 10px 0 0}
+.cal th.today em{color:#fff}
+.cal td.today{background:light-dark(#177a6314,#177a6326);box-shadow:inset 2px 0 0 var(--acc),inset -2px 0 0 var(--acc)}
+.cal td.pr.today{background:light-dark(#177a6314,#177a6326)}
+.bar.now{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--acc)}
+.bar .here{flex:none;width:8px;height:8px;border-radius:50%;background:#fff;margin-right:6px;box-shadow:0 0 0 2px #ffffff55;animation:herepulse 2s ease-in-out infinite}
+.bar.dir .here,.bar.blk .here{background:var(--ink)}
+@keyframes herepulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.bar .here{animation:none}}

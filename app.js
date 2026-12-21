@@ -218,16 +218,18 @@ function cal(B, flats) {
     const cells = days.map((d, i) => {
       const n = off + i;
       const b = mine.find((b) => diff(b.arrival) === n || (i === 0 && diff(b.arrival) < n && diff(b.departure) > n));
-      if (!b) return `<td class="free-cell" data-f="${esc(f.id)}" data-n="${n}"></td>`;
+      const tc = n === 0 ? " today" : "";
+      if (!b) return `<td class="free-cell${tc}" data-f="${esc(f.id)}" data-n="${n}"></td>`;
       const a = diff(b.arrival), len = diff(b.departure) - Math.max(a, off), left = a < off ? 0 : 50, w = len * 100 + (a < off ? 50 : 0);
       const pers = `${(b.adults || 0) + (b.children || 0)} Pers.`, label = b["is-blocked-booking"] ? "Gesperrt" : role === "cleaning" ? `${b["guest-name"] || ""} · ${pers}` : b["guest-name"];
       const tip = `${label} · ${b.channel?.name || ""} · ${fmtS(b.arrival)} bis ${fmtS(b.departure)}`;
-      return `<td><span class="bar ${chan(b)}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(tip)}">${esc(label)}</span></td>`;
+      const now = diff(b.arrival) <= 0 && diff(b.departure) > 0 && !b["is-blocked-booking"];
+      return `<td class="${tc.trim()}"><span class="bar ${chan(b)}${now ? " now" : ""}" data-b="${esc(b.id)}" role="button" tabindex="0" style="left:${left}%;width:calc(${Math.min(w, (N - i) * 100 - left)}% - 4px)" title="${esc(now ? "Gerade da: " + tip : tip)}">${now ? '<i class="here" aria-label="gerade da"></i>' : ""}${esc(label)}</span></td>`;
     }).join("");
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const prices = days.map((d) => {
+    const prices = days.map((d, i) => {
       const r = rates[f.id]?.[iso(d)], free = r && r.available > 0;
-      return `<td class="pr${free ? " free" : ""}"><button type="button" class="pb${sel.has(f.id + "|" + iso(d)) ? " sel" : ""}" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Antippen zum Auswählen">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
+      return `<td class="pr${free ? " free" : ""}${off + i === 0 ? " today" : ""}"><button type="button" class="pb${sel.has(f.id + "|" + iso(d)) ? " sel" : ""}" data-f="${esc(f.id)}" data-d="${iso(d)}" title="Antippen zum Auswählen">${r?.price != null ? esc(Math.round(r.price)) + " €" : "–"}${r?.min_length_of_stay > 1 ? `<small>ab ${esc(r.min_length_of_stay)} N.</small>` : ""}</button></td>`;
     }).join("");
     if (role === "cleaning") return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr>`;
     return `<tr><td class="name">${esc(short(f.name))}</td>${cells}</tr><tr class="prow"><td class="name"><small>Preis/Nacht</small></td>${prices}</tr>`;
