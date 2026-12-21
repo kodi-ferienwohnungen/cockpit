@@ -25,7 +25,7 @@ async function cfg(key: string) { return (await admin.from("app_config").select(
 async function sendWa(to: string, params: string[]) {
   const token = Deno.env.get("WHATSAPP_TOKEN"), pid = await cfg("wa_phone_id");
   if (!token || !pid) return { ok: false, error: "WHATSAPP_TOKEN oder wa_phone_id fehlt" };
-  const r = await fetch(`https://graph.facebook.com/v23.0/${pid}/messages`, {
+  const r = await fetch(`https://graph.facebook.com/v25.0/${pid}/messages`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: {
       name: (await cfg("wa_template")) || "reinigung_erinnerung", language: { code: (await cfg("wa_lang")) || "de" },
@@ -41,6 +41,32 @@ Deno.serve(async (req) => {
   const dry = u.searchParams.get("dry") === "1";
   const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
 
+  // Einmalig: Vorlage bei Meta anlegen (zur Prüfung einreichen)
+  if (u.searchParams.get("create_template") === "1") {
+    const token = Deno.env.get("WHATSAPP_TOKEN"), waba = await cfg("wa_waba_id");
+    if (!token || !waba) return json({ ok: false, error: "WHATSAPP_TOKEN oder wa_waba_id fehlt" });
+    const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "reinigung_erinnerung", language: "de", category: "UTILITY", components: [{ type: "BODY",
+        text: "Hallo {{1}}, kurze Erinnerung an deine Reinigung morgen ({{2}}): {{3}} ab {{4}} Uhr. {{5}} Danke dir! Dein KoDi Team",
+        example: { body_text: [["Diana", "Di, 22.12.", "Schilderstraße", "10:30", "Neue Gäste kommen am selben Tag ab 16:00."]] } }] }),
+    });
+    return json({ status: r.status, body: await r.json().catch(() => null) });
+  }
+  if (u.searchParams.get("template_status") === "1") {
+    const token = Deno.env.get("WHATSAPP_TOKEN"), waba = await cfg("wa_waba_id");
+    const r = await fetch(`https://graph.facebook.com/v25.0/${waba}/message_templates?name=reinigung_erinnerung`, { headers: { Authorization: `Bearer ${token}` } });
+    return json({ status: r.status, body: await r.json().catch(() => null) });
+  }
+  // Schnelltest mit Metas Standardvorlage hello_world (en_US)
+  if (u.searchParams.get("hello") === "1") {
+    const token = Deno.env.get("WHATSAPP_TOKEN"), pid = await cfg("wa_phone_id"), to = phone(u.searchParams.get("to") ?? "");
+    const r = await fetch(`https://graph.facebook.com/v25.0/${pid}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: { name: "hello_world", language: { code: "en_US" } } }),
+    });
+    return json({ status: r.status, body: await r.json().catch(() => null) });
+  }
   if (u.searchParams.get("test") === "1") {
     const to = phone(u.searchParams.get("to") ?? "");
     if (!to) return json({ ok: false, error: "to fehlt" });
