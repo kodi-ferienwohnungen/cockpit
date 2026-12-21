@@ -26,6 +26,50 @@ async function overlaps(apt: number, arr: string, dep: string) {
   return (r?.bookings ?? []).filter((b: any) => b.arrival < dep && b.departure > arr && b.type !== "cancellation");
 }
 
+// Überblick über das Portal für Fragen (Belegung, Freiräume, Reinigungsplan, Hinweise)
+const STREET: Record<string, string> = { "3173892": "Jürgenohl (la forêt)", "3173942": "Marktstraße (le soleil)", "3173937": "Schilderstraße (la barrèt)" };
+const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+async function snapshot() {
+  const today = berlinToday(), end = addDays(today, 90);
+  const all: any[] = [];
+  for (let page = 1; page <= 4; page++) {
+    const r = await smoobu("GET", "/api/reservations", { departureFrom: today, arrivalTo: end, pageSize: "100", page: String(page) });
+    all.push(...(r?.bookings ?? []));
+    if (page >= Number(r?.page_count ?? 1)) break;
+  }
+  const bookings = all.filter((b) => b.type !== "cancellation").sort((a, b) => a.arrival.localeCompare(b.arrival));
+  const [{ data: asg }, { data: cl }, { data: notes }] = await Promise.all([
+    admin.from("cleaning_assignments").select("booking_id,cleaner_id,start_time").in("booking_id", bookings.map((b) => b.id)),
+    admin.from("cleaners").select("id,name,active"),
+    admin.from("booking_notes").select("booking_id,note").gte("departure", today),
+  ]);
+  const cname = new Map((cl ?? []).map((c) => [c.id, c.name]));
+  const asgBy = new Map((asg ?? []).map((a) => [Number(a.booking_id), a]));
+  const noteBy = new Map((notes ?? []).map((n) => [Number(n.booking_id), n.note]));
+  const belegung = bookings.map((b) => ({
+    id: b.id, wohnung: STREET[String(b.apartment?.id)] ?? b.apartment?.name, an: b.arrival, ab: b.departure,
+    ...(b["is-blocked-booking"] ? { gesperrt: true } : { gast: b["guest-name"], erw: b.adults ?? 0, kinder: b.children ?? 0, kanal: b.channel?.name, preis: b.price ?? null, checkin: b["check-in"] || "16:00", checkout: b["check-out"] || "10:00" }),
+    ...(noteBy.get(Number(b.id)) ? { hinweis: noteBy.get(Number(b.id)) } : {}),
+  }));
+  // Freie Zeiträume je Wohnung in den nächsten 90 Tagen
+  const frei: Record<string, string[]> = {};
+  for (const id of Object.keys(STREET)) {
+    const occ = bookings.filter((b) => String(b.apartment?.id) === id).map((b) => [b.arrival, b.departure]).sort();
+    let cur = today; const gaps: string[] = [];
+    for (const [a, d] of occ) { if (a > cur) gaps.push(`${cur} bis ${a} (${Math.round((Date.parse(a) - Date.parse(cur)) / 864e5)} Nächte)`); if (d > cur) cur = d; }
+    if (cur < end) gaps.push(`ab ${cur} (bis mind. ${end} frei)`);
+    frei[STREET[id]] = gaps;
+  }
+  // Reinigungsplan: jede Abreise der nächsten 21 Tage (keine Sperren)
+  const reinigung = bookings.filter((b) => !b["is-blocked-booking"] && b.departure >= today && b.departure <= addDays(today, 21)).map((b) => {
+    const a = asgBy.get(Number(b.id));
+    const next = bookings.find((x) => x.apartment?.id === b.apartment?.id && x.arrival >= b.departure && !x["is-blocked-booking"]);
+    return { tag: b.departure, wohnung: STREET[String(b.apartment?.id)], abreise_gast: b["guest-name"], putzkraft: a ? cname.get(a.cleaner_id) ?? "?" : "offen (niemand eingeteilt)", uhrzeit: a?.start_time ?? null,
+      naechste_anreise: next ? `${next.arrival} ${next["guest-name"] ?? ""} (${(next.adults ?? 0) + (next.children ?? 0)} Pers.)` : "keine in Sicht" };
+  });
+  return { heute: today, belegung, frei, reinigung, team: (cl ?? []).filter((c) => c.active).map((c) => c.name) };
+}
+
 const TPL = {
   name: "antwort_erinnerung",
   text: "Hallo {{1}}, {{2}} ({{3}}) wartet seit über {{4}} Stunden auf eine Antwort: \"{{5}}\" Schreib mir hier einfach, was ich antworten soll, oder schreib Vorschlag. Dein KoDi Assistent",
@@ -142,10 +186,11 @@ async function handle(from: string, text: string) {
     if (pending && pending.type !== "book_draft" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await execute(pending)); }
     if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
 
-    const [chats, evs, hist] = await Promise.all([
+    const [chats, evs, hist, snap] = await Promise.all([
       openChats(),
       admin.from("events").select("id,booking_id,apartment,time_type,requested_time,guest_message,arrival,departure,status").eq("kind", "time_request").or("status.is.null,status.eq.open").gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).then((r) => r.data ?? []),
       admin.from("wa_bot_log").select("direction,body").eq("phone", from).order("id", { ascending: false }).limit(8).then((r) => (r.data ?? []).reverse()),
+      snapshot().catch((e) => ({ fehler: String((e as Error).message).slice(0, 200) })),
     ]);
     const plan = await claudeJson<Plan>(
       "Du bist der WhatsApp-Assistent von Daniel, dem Gastgeber der Ferienwohnungen KoDi / Wohlfühl Oase in Goslar. Daniel gibt dir kurze Befehle. Wähle genau eine Aktion:\n" +
@@ -154,9 +199,9 @@ async function handle(from: string, text: string) {
         "- time_answer: Daniel bestätigt oder lehnt eine offene Check-in/Check-out-Anfrage ab. event_id, accept, time (HH:MM), und text = Nachricht an den Gast.\n" +
         "- book: Daniel will den Kalender einer Wohnung blocken, also eine eigene Buchung eintragen (z. B. 'am 28.12. für 3 Nächte Familie Meier mit 2 Kindern in die Marktstraße') oder eine Sperre ohne Gast (kind block, z. B. Eigennutzung, Renovierung). apartment_id ist eine der Wohnungen " + JSON.stringify(APTS) + ". arrival und departure als YYYY-MM-DD; departure ist der Abreisetag. Nennt Daniel nur einen Tag, ist es 1 Nacht. Liegt ein Datum ohne Jahr in der Vergangenheit, nimm das nächste Jahr. Familie X ohne Vornamen: last_name X, first_name leer. adults/children als Zahlen (Familie ohne Angabe: adults 2; sonst unbekannt = 0). price_per_night in Euro pro Nacht (Gesamtpreis durch Nächte teilen; 'kostenlos'/'umsonst' = 0; nicht genannt = -1). Ist schon ein Buchungs-Entwurf offen (type book_draft) und Daniel liefert fehlende Angaben nach, gib wieder book mit allen Angaben aus dem Entwurf plus den neuen zurück. text: kurze Notiz zur Buchung (z. B. Hund, Bekannte), sonst leer. Fehlt die Wohnung oder der Zeitraum, nimm info und frag nach.\n" +
         "- confirm / cancel: Daniel bestätigt oder verwirft die vorgeschlagene Aktion.\n" +
-        "- info: alles andere (Fragen zu offenen Nachrichten oder Anfragen, Unklarheiten). Antworte in reply kurz auf Deutsch.\n" +
+        "- info: alles andere: Fragen zum Portal (Belegung, was ist frei, Kalender, Auslastung, Dienstplan/Reinigungsplan, wer putzt wann, Gäste, Hinweise, offene Nachrichten oder Anfragen) und Unklarheiten. Beantworte sie in reply auf Deutsch ausschließlich mit den Daten aus dem Portal-Überblick unten, nichts erfinden; fehlt etwas, sag es. Format für WhatsApp: kurz, übersichtlich, *fett* für Überschriften, eine Zeile pro Eintrag, Datum als TT.MM., Wohnungen mit Straßennamen, passende Emojis sparsam. Kalender oder Dienstplan ohne Zeitraum: die nächsten 14 Tage. Höchstens etwa 2500 Zeichen.\n" +
         "booking_id muss aus den offenen Unterhaltungen oder dem Kontext stammen. Ist unklar, welcher Gast gemeint ist, nimm info und frag nach. Wenn eine vorgeschlagene Aktion offen ist und Daniel Änderungen wünscht, erzeuge dieselbe Aktion neu mit geändertem Text.",
-      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
+      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nPortal-Überblick (Belegung der nächsten 90 Tage, freie Zeiträume, Reinigungsplan 21 Tage): ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
       {
         type: "object", additionalProperties: false,
         properties: {
@@ -242,6 +287,7 @@ Deno.serve(async (req) => {
     if (u.searchParams.get("create_template") === "1") {
       return Response.json(await graph(`${c.wa_waba_id}/message_templates`, { name: TPL.name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: TPL.text, example: { body_text: [TPL.example] } }] }));
     }
+    if (u.searchParams.get("snapshot") === "1") return Response.json(await snapshot());
     // Nur lesen: Belegung prüfen (?check=1&apt=&arr=&dep=)
     if (u.searchParams.get("check") === "1") return Response.json(await overlaps(Number(u.searchParams.get("apt")), u.searchParams.get("arr")!, u.searchParams.get("dep")!).then((l) => l.map((b: any) => ({ id: b.id, guest: b["guest-name"], arrival: b.arrival, departure: b.departure, type: b.type }))));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
