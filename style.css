@@ -270,3 +270,4 @@ body:not(.is-cleaning) .cal-clean{display:none}
 @media(max-width:600px){.pc-grid{gap:2px}.pc-day{min-height:70px;padding:2px;border-radius:5px}.pc-chip{padding:2px 3px;border-left-width:3px}.pc-chip small{font-size:10px}.pc-chip b{font-size:11px}}
 @media(max-width:600px){.pc-chip b,.pc-chip small{white-space:normal;overflow:visible;word-break:break-word}.pc-chip b{font-size:10.5px}.pc-chip small{font-size:9.5px}.pc-head .sub{font-size:13px}}
 .pc-chip b{hyphens:auto;-webkit-hyphens:auto}#plan-cal a.btn{text-decoration:none}
+.pc-back{margin:4px 0 8px}
