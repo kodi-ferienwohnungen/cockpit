@@ -26,6 +26,19 @@ async function overlaps(apt: number, arr: string, dep: string) {
   return (r?.bookings ?? []).filter((b: any) => b.arrival < dep && b.departure > arr && b.type !== "cancellation");
 }
 
+// Freie Nächte je Wohnung im Zeitraum (from bis to, beide einschließlich) als Bereiche "a:b" bzw. Einzeltage
+async function freeNights(apt: number, from: string, to: string) {
+  const busy = await overlaps(apt, from, addDays(to, 1));
+  const out: string[] = []; let start = "", prev = "", count = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const free = !busy.some((b: any) => b.arrival <= d && b.departure > d);
+    if (free) { count++; if (!start) start = d; prev = d; }
+    if ((!free || d === to) && start) { out.push(start === prev ? start : `${start}:${prev}`); start = ""; }
+  }
+  return { ranges: out, count };
+}
+const rangeDe = (r: string) => r.includes(":") ? `${de(r.split(":")[0])}–${de(r.split(":")[1])}` : de(r);
+
 // Überblick über das Portal für Fragen (Belegung, Freiräume, Reinigungsplan, Hinweise)
 const STREET: Record<string, string> = { "3173892": "Jürgenohl (la forêt)", "3173942": "Marktstraße (le soleil)", "3173937": "Schilderstraße (la barrèt)" };
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
@@ -234,23 +247,36 @@ async function run(p: Record<string, any>) {
     const r = await smoobu("POST", "/api/reservations", {}, body);
     return `Erledigt ✅ ${block ? "Gesperrt" : "Eingetragen"}: ${APTS[p.apartment_id]}, ${de(p.arrival)}–${de(p.departure)}${block ? "" : ` für ${[p.first_name, p.last_name].filter(Boolean).join(" ")}`}. Airbnb und Booking sind damit blockiert.${r?.id ? ` (Buchung ${r.id})` : ""}`;
   }
+  if (p.type === "price") {
+    for (const a of p.items) {
+      const op: Record<string, unknown> = { dates: a.ranges, daily_price: p.price };
+      if (p.min_stay > 0) op.min_length_of_stay = p.min_stay;
+      await smoobu("POST", "/api/rates", {}, { apartments: [Number(a.apt)], operations: [op] });
+    }
+    return `Erledigt ✅ Preis ${eur(p.price)} pro Nacht${p.min_stay > 0 ? `, mindestens ${p.min_stay} Nächte` : ""} gesetzt (${de(p.from)}–${de(p.to)}, ${p.only_free ? "nur freie Nächte" : "alle Nächte"}): ${p.items.map((a: any) => `${STREET[a.apt].split(" ")[0]} ${a.count} N.`).join(", ")}. Airbnb und Booking übernehmen das automatisch.`;
+  }
   return "Nichts zu tun.";
 }
 
 const nights = (p: Record<string, any>) => Math.round((Date.parse(p.departure) - Date.parse(p.arrival)) / 864e5);
 const eur = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " €";
-const preview = (p: Record<string, any>) => p.type === "book"
+const preview = (p: Record<string, any>) => p.type === "price"
+  ? `Ich setze *${eur(p.price)} pro Nacht*${p.min_stay > 0 ? `, Mindestaufenthalt ${p.min_stay} Nächte` : ""} für ${p.only_free ? "alle freien Nächte" : "alle Nächte"} vom ${de(p.from)} bis ${de(p.to)}:\n` +
+    p.items.map((a: any) => `🏠 ${STREET[a.apt]}: ${a.count} Nächte${a.ranges.length <= 6 ? ` (${a.ranges.map(rangeDe).join(", ")})` : ""}`).join("\n") +
+    `\n\nDas gilt sofort auch auf Airbnb und Booking. Bestehende Buchungen ändern sich nicht. Passt das? Antworte mit *ok*.`
+  : p.type === "book"
   ? `Ich trage ein:\n🏠 ${APTS[p.apartment_id]}\n📅 ${de(p.arrival)} bis ${de(p.departure)} (${nights(p)} ${nights(p) === 1 ? "Nacht" : "Nächte"})\n` +
     (p.kind === "block" ? "🔒 Sperre (Eigennutzung)" : `👤 ${[p.first_name, p.last_name].filter(Boolean).join(" ")}, ${p.adults || 1} Erwachsene${p.children ? `, ${p.children} Kinder` : ""}` +
       `\n💶 ${p.price_per_night === 0 ? "kostenlos" : `${eur(p.price_per_night)} pro Nacht, gesamt ${eur(p.price_per_night * nights(p))}`}`) +
     `${p.notice ? `\n📝 ${p.notice}` : ""}\n\nDamit ist der Zeitraum auch auf Airbnb und Booking blockiert. Passt das? Antworte mit *ok*.`
   : `${p.warn ? `⚠️ ${p.warn}\n\n` : ""}${p.type === "time_answer" ? (p.accept ? `Ich bestätige ${p.label} ${p.time} Uhr für ${p.guest} (${p.apt}) und schreibe:` : `Ich lehne ${p.label} für ${p.guest} (${p.apt}) ab und schreibe:`) : `Ich schicke an ${p.guest} (${p.apt}):`}\n\n${p.text}\n\nPasst das? Antworte mit *ok*, oder schreib, was ich ändern soll.`;
 
-type Plan = { action: "send_guest" | "suggest" | "time_answer" | "book" | "confirm" | "cancel" | "info"; booking_id: string; event_id: string; accept: boolean; time: string; text: string; hint: string; reply: string;
-  apartment_id: string; arrival: string; departure: string; kind: "booking" | "block"; first_name: string; last_name: string; adults: number; children: number; price_per_night: number };
+type Plan = { action: "send_guest" | "suggest" | "time_answer" | "book" | "price" | "confirm" | "cancel" | "info"; booking_id: string; event_id: string; accept: boolean; time: string; text: string; hint: string; reply: string;
+  apartment_id: string; arrival: string; departure: string; kind: "booking" | "block"; first_name: string; last_name: string; adults: number; children: number; price_per_night: number;
+  apartment_ids: string[]; from_date: string; to_date: string; price: number; min_stay: number; only_free: boolean };
 
 async function handle(me: Owner, text: string) {
-  const from = me.phone;
+  const from = me.phone, from_ = me.phone;
   const c = await config();
   const { data: st } = await admin.from("wa_bot_state").select("*").eq("phone", from).maybeSingle();
   const pending = st?.pending as Record<string, any> | null;
@@ -272,6 +298,7 @@ async function handle(me: Owner, text: string) {
         "- suggest: Daniel will einen Vorschlag der KI für einen Gast (z. B. 'Vorschlag', 'antworte du'). Optionaler Inhalt in hint.\n" +
         "- time_answer: Daniel bestätigt oder lehnt eine offene Check-in/Check-out-Anfrage ab. event_id, accept, time (HH:MM), und text = Nachricht an den Gast.\n" +
         "- book: Daniel will den Kalender einer Wohnung blocken, also eine eigene Buchung eintragen (z. B. 'am 28.12. für 3 Nächte Familie Meier mit 2 Kindern in die Marktstraße') oder eine Sperre ohne Gast (kind block, z. B. Eigennutzung, Renovierung). apartment_id ist eine der Wohnungen " + JSON.stringify(APTS) + ". arrival und departure als YYYY-MM-DD; departure ist der Abreisetag. Nennt Daniel nur einen Tag, ist es 1 Nacht. Liegt ein Datum ohne Jahr in der Vergangenheit, nimm das nächste Jahr. Familie X ohne Vornamen: last_name X, first_name leer. adults/children als Zahlen (Familie ohne Angabe: adults 2; sonst unbekannt = 0). price_per_night in Euro pro Nacht (Gesamtpreis durch Nächte teilen; 'kostenlos'/'umsonst' = 0; nicht genannt = -1). Ist schon ein Buchungs-Entwurf offen (type book_draft) und Daniel liefert fehlende Angaben nach, gib wieder book mit allen Angaben aus dem Entwurf plus den neuen zurück. text: kurze Notiz zur Buchung (z. B. Hund, Bekannte), sonst leer. Fehlt die Wohnung oder der Zeitraum, nimm info und frag nach.\n" +
+        "- price: Daniel will Preise im Kalender setzen (z. B. 'im Januar alle freien Tage 79 Euro', 'Marktstraße 24.-26.1. 99 € mindestens 2 Nächte'). apartment_ids: Liste der Wohnungs-IDs, leer = alle drei. from_date und to_date (YYYY-MM-DD) = erste und letzte Nacht, beide einschließlich ('im Januar' = 01.01. bis 31.01.; Monat ohne Jahr: der nächste kommende). price = Euro pro Nacht. min_stay = Mindestaufenthalt in Nächten, 0 = nicht ändern. only_free: true, außer Daniel will ausdrücklich alle Tage. Fehlt der Preis (price 0) oder der Zeitraum, nimm info und frag nach.\n" +
         "- confirm / cancel: Daniel bestätigt oder verwirft die vorgeschlagene Aktion.\n" +
         "- info: alles andere: jede Frage zum Portal (Belegung, was ist frei, Kalender, Auslastung, Umsatz, Ergebnis, Provisionen, Kanäle, Vergleiche zwischen Monaten oder Wohnungen, Durchschnittspreis pro Nacht, Dienstplan/Reinigungsplan, wer putzt wann, Team, Gäste und ihre Kontaktdaten, Hinweise, Infotexte wie WLAN oder Parken, automatische Nachrichten, offene Nachrichten oder Anfragen) und Unklarheiten. Rechne selbst, wenn nötig (Summen, Durchschnitte, Prozente), und nenne kurz die Grundlage. Antworte in reply auf Deutsch ausschließlich mit den Daten aus dem Portal-Überblick unten, nichts erfinden; fehlt etwas, sag es ehrlich. Umsatz zählt nach Abreisemonat wie im Cockpit. Format für WhatsApp: kurz, übersichtlich, *fett* für Überschriften, eine Zeile pro Eintrag, Datum als TT.MM., Wohnungen mit Straßennamen, passende Emojis sparsam. Kalender oder Dienstplan ohne Zeitraum: die nächsten 14 Tage. Höchstens etwa 2500 Zeichen.\n" +
         "booking_id muss aus den offenen Unterhaltungen oder dem Kontext stammen. Ist unklar, welcher Gast gemeint ist, nimm info und frag nach. Wenn eine vorgeschlagene Aktion offen ist und Daniel Änderungen wünscht, erzeuge dieselbe Aktion neu mit geändertem Text.",
@@ -279,13 +306,14 @@ async function handle(me: Owner, text: string) {
       {
         type: "object", additionalProperties: false,
         properties: {
-          action: { type: "string", enum: ["send_guest", "suggest", "time_answer", "book", "confirm", "cancel", "info"] },
+          action: { type: "string", enum: ["send_guest", "suggest", "time_answer", "book", "price", "confirm", "cancel", "info"] },
+          apartment_ids: { type: "array", items: { type: "string" } }, from_date: { type: "string" }, to_date: { type: "string" }, price: { type: "number" }, min_stay: { type: "integer" }, only_free: { type: "boolean" },
           apartment_id: { type: "string" }, arrival: { type: "string" }, departure: { type: "string" }, kind: { type: "string", enum: ["booking", "block"] },
           first_name: { type: "string" }, last_name: { type: "string" }, adults: { type: "integer" }, children: { type: "integer" }, price_per_night: { type: "number" },
           booking_id: { type: "string" }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" },
           text: { type: "string" }, hint: { type: "string" }, reply: { type: "string" },
         },
-        required: ["action", "booking_id", "event_id", "accept", "time", "text", "hint", "reply", "apartment_id", "arrival", "departure", "kind", "first_name", "last_name", "adults", "children", "price_per_night"],
+        required: ["action", "booking_id", "event_id", "accept", "time", "text", "hint", "reply", "apartment_id", "arrival", "departure", "kind", "first_name", "last_name", "adults", "children", "price_per_night", "apartment_ids", "from_date", "to_date", "price", "min_stay", "only_free"],
       }, "medium");
     if (!plan) return await sendText(from, "Die KI ist gerade nicht erreichbar. Bitte im Cockpit antworten: https://kodi-ferienwohnungen.github.io/cockpit/");
 
@@ -296,6 +324,22 @@ async function handle(me: Owner, text: string) {
     if (plan.action === "cancel") { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
     if (plan.action === "info") return await sendText(from, plan.reply || "Wie kann ich helfen?");
 
+    if (plan.action === "price") {
+      const ids = (plan.apartment_ids ?? []).filter((x) => APTS[x]);
+      const apts = ids.length ? ids : Object.keys(APTS);
+      const from = plan.from_date < berlinToday() ? berlinToday() : plan.from_date, to = plan.to_date;
+      if (!isDate(plan.from_date) || !isDate(to) || to < from) return await sendText(from_, "Für welchen Zeitraum genau?");
+      if (Date.parse(to) - Date.parse(from) > 400 * 864e5) return await sendText(from_, "Bitte höchstens etwa ein Jahr auf einmal.");
+      if (!(plan.price >= 10 && plan.price <= 5000)) return await sendText(from_, "Welcher Preis pro Nacht? (zwischen 10 und 5000 €)");
+      const items = [];
+      for (const apt of apts) {
+        const f = plan.only_free ? await freeNights(Number(apt), from, to) : { ranges: [from === to ? from : `${from}:${to}`], count: Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1 };
+        if (f.count) items.push({ apt, ranges: f.ranges, count: f.count });
+      }
+      if (!items.length) return await sendText(from_, `Im Zeitraum ${de(from)}–${de(to)} ist nichts mehr frei, da gibt es keinen Preis zu setzen.`);
+      const p = { type: "price", items, from, to, price: Math.round(plan.price * 100) / 100, min_stay: Math.max(0, Math.min(30, plan.min_stay || 0)), only_free: plan.only_free };
+      await save({ pending: p }); return await sendText(from_, preview(p));
+    }
     if (plan.action === "book") {
       if (!APTS[plan.apartment_id]) return await sendText(from, "Für welche Wohnung? Jürgenohl, Marktstraße oder Schilderstraße?");
       if (!isDate(plan.arrival) || !isDate(plan.departure) || plan.departure <= plan.arrival) return await sendText(from, "Von wann bis wann genau?");
@@ -372,6 +416,8 @@ Deno.serve(async (req) => {
     if (u.searchParams.get("snapshot") === "1") return Response.json(await snapshot());
     // Nur lesen: Belegung prüfen (?check=1&apt=&arr=&dep=)
     if (u.searchParams.get("check") === "1") return Response.json(await overlaps(Number(u.searchParams.get("apt")), u.searchParams.get("arr")!, u.searchParams.get("dep")!).then((l) => l.map((b: any) => ({ id: b.id, guest: b["guest-name"], arrival: b.arrival, departure: b.departure, type: b.type }))));
+    // Nur lesen: freie Nächte (?free=1&apt=&from=&to=)
+    if (u.searchParams.get("free") === "1") return Response.json(await freeNights(Number(u.searchParams.get("apt")), u.searchParams.get("from")!, u.searchParams.get("to")!));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
     // Uhrzeit-Anfrage wurde von der Reinigung lange nicht bestätigt (aus reply-reminder)
     if (u.searchParams.get("notify") === "time_escalate" && req.method === "POST") {
