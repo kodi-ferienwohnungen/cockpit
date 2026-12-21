@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=52">
+<link rel="stylesheet" href="style.css?v=53">
 </head>
 <body>
 
@@ -89,6 +89,7 @@
   <section class="view" id="v-vorlagen">
     <div class="top"><div><h1>Automatische Nachrichten</h1><p>Texte, die Gäste automatisch bekommen, zum Beispiel nach der Buchung oder am Anreisetag</p></div><button class="btn pri" type="button" id="tpl-new">+ Neue Vorlage</button></div>
     <p class="note" id="tpl-note">Deine 7 Smoobu-Vorlagen sind übernommen, aber noch <b>ausgeschaltet</b>. Solange eine Vorlage auch in Smoobu (Gästeerlebnis › Kommunikation) läuft, bekäme der Gast sie doppelt. Schalte eine Vorlage hier also erst ein, wenn du sie in Smoobu gelöscht oder ausgeschaltet hast.</p>
+    <div class="card" style="margin-bottom:16px"><h2>Schlüsselkasten-Codes</h2><p class="sub">Wird in den Vorlagen überall dort eingesetzt, wo <b>{Code}</b> steht. Neuer Code gilt ab der nächsten Nachricht.</p><form id="codes-form" class="codes"></form></div>
     <div class="card"><h2>Vorlagen</h2><div id="tpls"><p class="empty">Lade …</p></div></div>
     <div class="card" style="margin-top:16px"><div class="plan-head"><h2>Automatische Antworten</h2><button class="btn" type="button" id="ar-new">+ Neue Antwort</button></div><p class="sub">Fragt ein Gast im Chat zum Beispiel nach dem WLAN, erkennt die KI das und schickt sofort deine Antwort. Pro Buchung nur einmal, danach bekommst du einen Hinweis.</p><div id="ars"></div><div id="ar-hist"></div></div>
     <div class="grid2" style="margin-top:16px"><div class="card"><h2>Geplant (nächste 14 Tage)</h2><div id="tpl-plan"></div></div><div class="card"><h2>Zuletzt gesendet</h2><div id="tpl-hist"></div></div></div>
@@ -110,6 +111,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=54"></script>
+<script src="app.js?v=55"></script>
 </body>
 </html>

@@ -632,13 +632,13 @@ function showMember(id) {
 
 // ---------- Automatische Nachrichten ----------
 let tplData = null;
-const PH = ["Vorname", "Name", "Wohnung", "Anreise", "Abreise", "Nächte", "Personen", "Checkin", "Checkout"];
+const PH = ["Vorname", "Name", "Wohnung", "Anreise", "Abreise", "Nächte", "Personen", "Checkin", "Checkout", "Code"];
 const deD = (d) => d ? String(d).slice(0, 10).split("-").reverse().join(".") : "";
 function fillTpl(text, b) {
   if (!b) return text;
   const name = String(b["guest-name"] ?? "").trim(), first = String(b.firstname ?? "").trim() || name.split(/\s+/)[0] || "";
-  const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "16:00", Checkout: b["check-out"] || "10:00" };
-  return String(text).replace(/\{(Vorname|Name|Wohnung|Anreise|Abreise|Nächte|Personen|Checkin|Checkout)\}/g, (_, k) => v[k] ?? "");
+  const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "16:00", Checkout: b["check-out"] || "10:00", Code: tplData?.codes?.[String(b.apartment?.id)] ?? "" };
+  return String(text).replace(/\{(Vorname|Name|Wohnung|Anreise|Abreise|Nächte|Personen|Checkin|Checkout|Code)\}/g, (_, k) => v[k] ?? "");
 }
 function whenTxt(t) {
   if (t.trigger === "booking") return "Sofort nach der Buchung";
@@ -657,11 +657,26 @@ async function loadTpl() {
 function renderTpl() {
   const T = tplData.templates, name = (id) => T.find((t) => t.id === id)?.name ?? "Gelöschte Vorlage";
   $("tpl-note").hidden = T.some((t) => t.active);
+  renderCodes();
   renderAr();
   $("tpls").innerHTML = T.map((t) => `<button type="button" class="row tpl" data-tpl="${t.id}"><div class="t">${esc(t.name)}<small>${esc(whenTxt(t))} · ${esc(aptsTxt(t))}${t.channels?.length ? " · " + esc(chTxt(t)) : ""}</small></div><span class="tag ${t.active ? "on" : "off"}">${t.active ? "Aktiv" : "Aus"}</span></button>`).join("") || '<p class="empty">Noch keine Vorlagen.</p>';
   $("tpl-plan").innerHTML = tplData.planned.map((p) => `<div class="row"><div class="t">${esc(name(p.tpl))}<small>${esc(dt(p.due))} · ${esc(p.guest ?? "")} · ${esc(short(p.apartment))}</small></div></div>`).join("") || '<p class="empty">Nichts geplant. Es werden nur eingeschaltete Vorlagen verschickt.</p>';
   $("tpl-hist").innerHTML = tplData.history.map((h) => `<div class="row"><div class="t">${esc(name(h.template_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)}${h.apartment ? " · " + esc(short(h.apartment)) : ""}</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") || '<p class="empty">Noch nichts gesendet.</p>';
 }
+// Schlüsselkasten-Codes je Wohnung (ersetzen {Code} in den Vorlagen)
+function renderCodes() {
+  const flats = [...(data?.apartments ?? [])].sort((a, b) => (Number(String(a.name).match(/(\d+)\s*$/)?.[1]) || 9) - (Number(String(b.name).match(/(\d+)\s*$/)?.[1]) || 9));
+  const C = tplData.codes ?? {};
+  $("codes-form").innerHTML = flats.map((f) => `<label class="fld">${esc(short(f.name))}<input name="${f.id}" value="${esc(C[f.id] ?? "")}" maxlength="20" inputmode="numeric" autocomplete="off" placeholder="z. B. 1234"></label>`).join("")
+    + `<div class="tools"><button class="btn pri" type="submit">Codes speichern</button><span class="msg" id="codes-msg"></span></div>`;
+}
+$("codes-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const codes = {}; for (const i of e.target.querySelectorAll("input")) codes[i.name] = i.value.trim();
+  const m = $("codes-msg"); m.textContent = "Speichere …";
+  try { const r = await api("?action=codes_save", { method: "POST", body: JSON.stringify({ codes }) }); tplData.codes = r.codes; m.textContent = "Gespeichert ✓"; }
+  catch (err) { m.textContent = err.message; }
+});
 function renderAr() {
   const R = tplData.replies ?? [], name = (id) => R.find((r) => r.id === id)?.name ?? "Gelöschte Antwort";
   $("ars").innerHTML = R.map((r) => `<button type="button" class="row tpl" data-ar="${r.id}"><div class="t">${esc(r.name)}<small>${esc(r.description)}</small></div><span class="tag ${r.active ? "on" : "off"}">${r.active ? "Aktiv" : "Aus"}</span></button>`).join("") || '<p class="empty">Noch keine automatischen Antworten.</p>';

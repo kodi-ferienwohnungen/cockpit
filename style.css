@@ -330,3 +330,6 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .exbtn{margin-top:6px;min-height:32px;font-size:13px;padding:0 10px;align-self:flex-start}
 .fld input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit;box-sizing:border-box}
 .ex-add .fld{margin-top:4px}
+.codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px;align-items:end}
+.codes .fld{margin-top:6px}
+.codes .tools{grid-column:1/-1;margin-top:12px;display:flex;gap:10px;align-items:center}
