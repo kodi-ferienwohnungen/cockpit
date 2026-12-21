@@ -24,6 +24,12 @@ Deno.serve(async (req) => {
       if (!answered) {
         const w = list[0], h = Math.floor((now - new Date(w.received_at).getTime()) / 3600e3);
         await notify(["owner"], `Bitte antworten: ${w.guest ?? "Gast"}`, `${w.apartment ?? ""}: Gast wartet seit über ${h} Stunden auf eine Antwort.`, "./#posteingang");
+        // Zusätzlich per WhatsApp an Daniel (wa-bot); er kann direkt dort antworten
+        const msg = (r?.messages ?? []).filter((x: any) => x.type === 1 && ids.includes(Number(x.id))).map((x: any) => String(x.message ?? "")).join(" ").slice(0, 300);
+        await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/wa-bot?token=${c.webhook_token}&notify=reply_reminder`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ booking_id: bookingId, guest: w.guest, apartment: w.apartment, hours: h, message: msg }),
+        }).then((x) => x.text()).then((t) => console.log("wa", t.slice(0, 200))).catch((e) => console.error("wa failed", (e as Error).message));
       }
       await admin.from("reply_watch").update({ done: true, reminded_at: answered ? null : new Date().toISOString() }).in("message_id", ids);
       out.push({ bookingId, answered });
