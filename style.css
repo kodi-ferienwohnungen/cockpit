@@ -300,3 +300,9 @@ body:not(.is-cleaning) .cal-clean{display:none}
 /* Kanal-Abzeichen im Posteingang */
 .chb{flex:none;font-size:11px;font-weight:700;line-height:1;padding:4px 7px;border-radius:999px;color:#fff;letter-spacing:.02em}
 .chb.dir{color:#2b2300}.chb.blk{color:var(--ink)}
+
+/* Reinigungskalender: heute */
+.pcal td.today.occ{background:light-dark(#cbe7dc,#21413a)}
+.pcal td{position:relative}
+.herecell{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--acc);animation:herepulse 2s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.herecell{animation:none}}

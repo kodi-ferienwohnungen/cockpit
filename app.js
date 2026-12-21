@@ -463,7 +463,8 @@ function renderPlanCal() {
   h += flats.map((fl) => `<tr><td class="name">${esc(short(fl.name))}</td>${days.map((d) => {
     const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k);
     const cs = p.filter((c) => Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))).filter((c) => c.date === k);
-    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}">${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(c.cleanStart || c.checkout))}</small></button>`).join("")}</td>`;
+    const td = k === iso(D0);
+    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(c.cleanStart || c.checkout))}</small></button>`).join("")}</td>`;
   }).join("")}</tr>`).join("");
   const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
   const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
