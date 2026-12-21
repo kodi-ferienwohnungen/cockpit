@@ -123,9 +123,18 @@ Deno.serve(async (req) => {
       }
       await admin.from("events").update({ status: accept ? "accepted" : "declined", requested_time: accept ? t : ev.requested_time, answer_note: note ?? null, answered_at: new Date().toISOString() }).eq("id", id);
       const label = ev.time_type === "checkout" ? "Check-out" : "Check-in";
+      // Gast automatisch informieren (lockerer Ton, ohne Vornamen)
+      const tt = t.padStart(5, "0"), out = ev.time_type === "checkout";
+      const d = String(out ? ev.departure : ev.arrival ?? "").split("-").reverse().join(".");
+      const guestText = accept
+        ? (out ? `Gute Nachricht 😊 Du kannst am ${d} gern bis ${tt} Uhr bleiben. Wir wünschen dir noch eine schöne Zeit!` : `Gute Nachricht 😊 Du kannst am ${d} schon ab ${tt} Uhr einchecken. Wir freuen uns auf dich!`)
+        : (out ? `Leider klappt ein späterer Check-out diesmal nicht, weil die Wohnung direkt danach gereinigt wird 🙏 Check-out ist wie gewohnt bis 10:00 Uhr. Danke für dein Verständnis!` : `Leider klappt ein früherer Check-in diesmal nicht, weil die Wohnung vorher noch gereinigt wird 🙏 Check-in ist wie gewohnt ab 16:00 Uhr möglich. Wir freuen uns auf dich!`);
+      let sent = false;
+      try { await smoobu("POST", `/api/reservations/${ev.booking_id}/messages/send-message-to-guest`, undefined, { messageBody: guestText }); sent = true; }
+      catch (e) { console.error("guest reply failed", (e as Error).message); }
       await notify(["owner"], `${label} ${accept ? "bestätigt" : "abgelehnt"}: ${ev.apartment}`,
-        accept ? `Neue Zeit ${t} ist in Smoobu eingetragen. Bitte dem Gast antworten.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}. Bitte dem Gast antworten.`, "./#posteingang");
-      return json({ ok: true });
+        (accept ? `Neue Zeit ${t} ist in Smoobu eingetragen.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}.`) + (sent ? " Der Gast wurde automatisch informiert." : " Bitte dem Gast antworten (automatische Antwort hat nicht geklappt)."), "./#posteingang");
+      return json({ ok: true, guestInformed: sent });
     }
     // Team der Putzfirma: Reinigungskräfte verwalten und zuteilen (Putzfirma und Inhaber)
     if (action.startsWith("team") || action === "assign") {
