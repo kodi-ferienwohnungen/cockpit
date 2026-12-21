@@ -1,9 +1,11 @@
 // Erinnert den Inhaber per Push, wenn eine Gastnachricht seit 2 Stunden unbeantwortet ist.
+// Außerdem: Uhrzeit-Anfragen, die die Reinigung seit 3 Stunden nicht bestätigt hat, an die Inhaber melden.
 // Läuft alle 10 Minuten per pg_cron. Geschützt mit ?token=<app_config.webhook_token>.
 import { smoobu } from "./smoobu.ts";
 import { admin, config, notify } from "./lib.ts";
 
 const HOURS = 2;
+const ESC_HOURS = 3; // Uhrzeit-Anfrage unbestätigt -> Inhaber informieren
 
 Deno.serve(async (req) => {
   const c = await config();
@@ -37,5 +39,27 @@ Deno.serve(async (req) => {
       out.push({ bookingId, error: String((e as Error).message).slice(0, 200) });
     }
   }
-  return Response.json({ checked: out });
+  // Uhrzeit-Anfragen, die die Reinigung seit ESC_HOURS nicht bestätigt hat: Inhaber einmal informieren (nur 8-22 Uhr)
+  const hour = Number(new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", hour12: false }).format(new Date()));
+  const esc = [];
+  if (hour >= 8 && hour < 22) {
+    const { data: evs } = await admin.from("events").select("*").eq("kind", "time_request").or("status.is.null,status.eq.open").is("escalated_at", null)
+      .lt("created_at", new Date(now - ESC_HOURS * 3600e3).toISOString()).gt("created_at", new Date(now - 7 * 864e5).toISOString());
+    const ids = String(c.wa_request_cleaner_ids ?? "").split(",").map((x) => Number(x.trim())).filter(Boolean);
+    const { data: cl } = ids.length ? await admin.from("cleaners").select("name").in("id", ids) : { data: [] };
+    const who = (cl ?? []).map((x: any) => x.name).join(" / ") || "Die Reinigung";
+    for (const ev of evs ?? []) {
+      const out = ev.time_type === "checkout";
+      const d = String((out ? ev.departure : ev.arrival) ?? "").split("-").reverse().slice(0, 2).join(".");
+      const h = Math.floor((now - Date.parse(ev.created_at)) / 3600e3);
+      const text = `${who} hat die ${out ? "Check-out" : "Check-in"}-Anfrage für ${ev.apartment ?? "-"} am ${d}.${ev.requested_time ? ` (${ev.requested_time} Uhr)` : ""} seit ${h} Stunden nicht bestätigt. Gast: ${String(ev.guest_message ?? "").slice(0, 200)} Schreib mir einfach "bestätigen" oder "ablehnen", oder kläre es mit ${who}.`;
+      await notify(["owner"], `Anfrage unbestätigt: ${ev.apartment ?? ""}`, text, "./#reinigung");
+      await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/wa-bot?token=${c.webhook_token}&notify=time_escalate`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+      }).then((x) => x.text()).then((t) => console.log("esc", t.slice(0, 200))).catch((e) => console.error("esc failed", (e as Error).message));
+      await admin.from("events").update({ escalated_at: new Date().toISOString() }).eq("id", ev.id);
+      esc.push(ev.id);
+    }
+  }
+  return Response.json({ checked: out, escalated: esc });
 });

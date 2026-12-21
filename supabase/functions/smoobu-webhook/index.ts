@@ -103,7 +103,7 @@ async function handleMessage(d: Record<string, any>) {
     guest_message: r.summary,
   });
   const label = r.time_type === "checkin" ? "Check-in" : "Check-out";
-  await notify(["cleaning", "owner"], `Anfrage ${label}: ${short(b?.apartment?.name)}`,
+  await notify(["cleaning"], `Anfrage ${label}: ${short(b?.apartment?.name)}`,
     `${r.summary} Bitte im Cockpit bestätigen oder ablehnen.`, "./#reinigung");
   // Zusätzlich WhatsApp an die hinterlegte Reinigungskraft (whatsapp-remind, app_config wa_request_cleaner_ids)
   const qs = new URLSearchParams({ token: (await config()).webhook_token, notify: "time_request", apt: String(b?.apartment?.name ?? ""),

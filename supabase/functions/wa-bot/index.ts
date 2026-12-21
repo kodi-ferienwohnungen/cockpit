@@ -109,18 +109,22 @@ function owners(c: Record<string, string>): Owner[] {
 }
 const TEAM_TPL = { name: "team_info", text: "Hallo {{1}}, kurze Info aus dem KoDi Cockpit: {{2}} Viele Grüße, dein KoDi Assistent", example: ["Daniel", "Serkan hat der Familie Meier geantwortet, dass ein später Check-out bis 12 Uhr klappt."] };
 
-// Anderen Inhabern Bescheid geben (frei, wenn sie in den letzten 23 h geschrieben haben, sonst per Vorlage)
+// Info an einen Inhaber (frei, wenn er in den letzten 23 h geschrieben hat, sonst per Vorlage team_info)
+async function infoTo(o: Owner, text: string) {
+  const c = await config();
+  const { data: last } = await admin.from("wa_bot_log").select("created_at").eq("phone", o.phone).eq("direction", "in").order("id", { ascending: false }).limit(1).maybeSingle();
+  if (last && Date.now() - Date.parse(last.created_at) < 23 * 3600e3) { await sendText(o.phone, `ℹ️ ${text}`); return { to: o.phone, free: true }; }
+  const r = await graph(`${c.wa_phone_id}/messages`, { messaging_product: "whatsapp", to: o.phone, type: "template", template: { name: TEAM_TPL.name, language: { code: "de" },
+    components: [{ type: "body", parameters: [o.name || "du", text.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, " ").slice(0, 900)].map((t) => ({ type: "text", text: t })) }] } });
+  if (r.status >= 300) console.error("team info", JSON.stringify(r.body).slice(0, 300));
+  return { to: o.phone, status: r.status };
+}
+
+// Anderen Inhabern Bescheid geben, was einer erledigt hat
 async function teamInfo(actor: Owner, text: string) {
   const c = await config();
   await admin.from("wa_bot_log").insert({ phone: actor.phone, direction: "action", body: `${actor.name}: ${text}`.slice(0, 2000) });
-  for (const o of owners(c).filter((x) => x.phone !== actor.phone)) {
-    const { data: last } = await admin.from("wa_bot_log").select("created_at").eq("phone", o.phone).eq("direction", "in").order("id", { ascending: false }).limit(1).maybeSingle();
-    const open = last && Date.now() - Date.parse(last.created_at) < 23 * 3600e3;
-    if (open) { await sendText(o.phone, `ℹ️ ${actor.name}: ${text}`); continue; }
-    const r = await graph(`${c.wa_phone_id}/messages`, { messaging_product: "whatsapp", to: o.phone, type: "template", template: { name: TEAM_TPL.name, language: { code: "de" },
-      components: [{ type: "body", parameters: [o.name || "du", `${actor.name}: ${text}`.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, " ").slice(0, 900)].map((t) => ({ type: "text", text: t })) }] } });
-    if (r.status >= 300) console.error("team info", JSON.stringify(r.body).slice(0, 300));
-  }
+  for (const o of owners(c).filter((x) => x.phone !== actor.phone)) await infoTo(o, `${actor.name}: ${text}`);
 }
 
 const TPL = {
@@ -369,6 +373,13 @@ Deno.serve(async (req) => {
     // Nur lesen: Belegung prüfen (?check=1&apt=&arr=&dep=)
     if (u.searchParams.get("check") === "1") return Response.json(await overlaps(Number(u.searchParams.get("apt")), u.searchParams.get("arr")!, u.searchParams.get("dep")!).then((l) => l.map((b: any) => ({ id: b.id, guest: b["guest-name"], arrival: b.arrival, departure: b.departure, type: b.type }))));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
+    // Uhrzeit-Anfrage wurde von der Reinigung lange nicht bestätigt (aus reply-reminder)
+    if (u.searchParams.get("notify") === "time_escalate" && req.method === "POST") {
+      const { text } = await req.json();
+      const out = [];
+      for (const o of owners(c)) out.push(await infoTo(o, String(text)));
+      return Response.json(out);
+    }
     if (u.searchParams.get("notify") === "reply_reminder" && req.method === "POST") {
       const { booking_id, guest, apartment, hours, message } = await req.json();
       const out = [];
