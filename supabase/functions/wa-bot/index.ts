@@ -395,6 +395,90 @@ async function handle(me: Owner, text: string) {
   }
 }
 
+// ---------- Reinigungskräfte (nur Infos aus dem Reinigungs-Portal: keine Preise, Umsätze, Kontaktdaten) ----------
+type Cleaner = { id: number; name: string; phone: string };
+const normPhone = (p: string) => { const d = String(p ?? "").replace(/\D/g, ""); return d.startsWith("00") ? d.slice(2) : d.startsWith("0") ? "49" + d.slice(1) : d; };
+async function cleanerOf(c: Record<string, string>, phone: string): Promise<Cleaner | null> {
+  const ids = String(c.wa_bot_cleaner_ids ?? "").split(",").map((x) => Number(x.trim())).filter(Boolean);
+  if (!ids.length) return null;
+  const { data } = await admin.from("cleaners").select("id,name,phone").eq("active", true).in("id", ids);
+  const hit = (data ?? []).find((x) => x.phone && normPhone(x.phone) === phone);
+  return hit ? { id: hit.id, name: hit.name, phone } : null;
+}
+async function cleanerSnapshot() {
+  const s: any = await snapshot();
+  return {
+    heute: s.heute,
+    wohnungen: "Jürgenohl, Marktstraße, Schilderstraße (Goslar). Check-in ab 16:00, Check-out bis 10:00.",
+    belegung: (s.belegung ?? []).map((b: any) => b.gesperrt ? { wohnung: b.wohnung, an: b.an, ab: b.ab, gesperrt: true }
+      : { wohnung: b.wohnung, an: b.an, ab: b.ab, naechte: b.naechte, gast: b.gast, erw: b.erw, kinder: b.kinder, checkin: b.checkin, checkout: b.checkout, ...(b.hinweis ? { hinweis: b.hinweis } : {}), ...(b.reinigung ? { reinigung: b.reinigung } : {}) }),
+    reinigung: s.reinigung, frei: s.frei,
+    team: (s.team ?? []).map((t: any) => t.name),
+  };
+}
+const guestTextFor = (ev: any, accept: boolean, t: string) => {
+  const out = ev.time_type === "checkout", d = de(out ? ev.departure : ev.arrival);
+  return accept
+    ? (out ? `Gute Nachricht 😊 Du kannst am ${d} gern bis ${t} Uhr bleiben. Wir wünschen dir noch eine schöne Zeit!` : `Gute Nachricht 😊 Du kannst am ${d} schon ab ${t} Uhr einchecken. Wir freuen uns auf dich!`)
+    : (out ? `Leider klappt ein späterer Check-out diesmal nicht, weil die Wohnung direkt danach gereinigt wird 🙏 Check-out ist wie gewohnt bis 10:00 Uhr. Danke für dein Verständnis!` : `Leider klappt ein früherer Check-in diesmal nicht, weil die Wohnung vorher noch gereinigt wird 🙏 Check-in ist wie gewohnt ab 16:00 Uhr möglich. Wir freuen uns auf dich!`);
+};
+// Reinigungskraft beantwortet eine Zeit-Anfrage (wie im Cockpit: Smoobu-Zeit, Gast nach 10 Min. informieren, Push an Inhaber)
+async function cleanerAnswer(p: Record<string, any>, cl: Cleaner) {
+  const { data: ev } = await admin.from("events").select("*").eq("id", p.event_id).maybeSingle();
+  if (!ev) return "Die Anfrage habe ich nicht mehr gefunden.";
+  if (ev.status && ev.status !== "open") return `Die Anfrage ist schon erledigt (${ev.status === "accepted" ? "bestätigt" : "abgelehnt"}).`;
+  const out = ev.time_type === "checkout", t = String(p.time || ev.requested_time || "").padStart(5, "0"), label = out ? "Check-out" : "Check-in";
+  if (p.accept) await smoobu("PUT", `/api/reservations/${ev.booking_id}`, undefined, { [out ? "departureTime" : "arrivalTime"]: t });
+  await admin.from("events").update({ status: p.accept ? "accepted" : "declined", requested_time: p.accept ? t : ev.requested_time, answer_note: `per WhatsApp von ${cl.name}`, answered_at: new Date().toISOString() }).eq("id", ev.id);
+  const { error: qe } = await admin.from("outbox").insert({ booking_id: ev.booking_id, body: guestTextFor(ev, p.accept, t), source: `time_answer:${ev.id}`, send_at: new Date(Date.now() + 10 * 60e3).toISOString() });
+  if (!qe) await admin.from("events").update({ guest_informed_at: new Date().toISOString() }).eq("id", ev.id);
+  await admin.from("wa_bot_log").insert({ phone: cl.phone, direction: "action", body: `${cl.name}: ${label} ${ev.apartment} ${p.accept ? `${t} bestätigt` : "abgelehnt"}` });
+  await notify(["owner"], `${label} ${p.accept ? "bestätigt" : "abgelehnt"}: ${ev.apartment}`, `${cl.name} per WhatsApp${p.accept ? `, neue Zeit ${t}` : ""}.${qe ? " Bitte dem Gast antworten." : " Der Gast bekommt in 10 Minuten automatisch eine Antwort."}`, "./#posteingang");
+  return `Erledigt ✅ ${label} ${ev.apartment} ${p.accept ? `um ${t} Uhr bestätigt und eingetragen` : "abgelehnt"}. Der Gast bekommt in 10 Minuten automatisch Bescheid.`;
+}
+async function handleCleaner(cl: Cleaner, text: string) {
+  const from = cl.phone;
+  const { data: st } = await admin.from("wa_bot_state").select("*").eq("phone", from).maybeSingle();
+  const pending = st?.pending as Record<string, any> | null;
+  const save = (o: Record<string, unknown>) => admin.from("wa_bot_state").upsert({ phone: from, updated_at: new Date().toISOString(), pending: st?.pending ?? null, context_booking: null, ...o });
+  try {
+    if (pending?.type === "clean_answer" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await cleanerAnswer(pending, cl)); }
+    if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts geändert."); }
+    const [evs, hist, snap] = await Promise.all([
+      admin.from("events").select("id,apartment,time_type,requested_time,guest_message,arrival,departure,status").eq("kind", "time_request").or("status.is.null,status.eq.open").gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).then((r) => r.data ?? []),
+      admin.from("wa_bot_log").select("direction,body").eq("phone", from).order("id", { ascending: false }).limit(8).then((r) => (r.data ?? []).reverse()),
+      cleanerSnapshot().catch((e) => ({ fehler: String((e as Error).message).slice(0, 200) })),
+    ]);
+    const plan = await claudeJson<{ action: "info" | "time_answer" | "confirm" | "cancel"; event_id: string; accept: boolean; time: string; reply: string }>(
+      `Du bist der WhatsApp-Assistent der Reinigungsfirma für die Ferienwohnungen KoDi in Goslar. Es schreibt ${cl.name} von der Reinigung. Wähle eine Aktion:\n` +
+        "- info: Fragen zu Belegung, Kalender, wer wann anreist/abreist, Gästeanzahl, Reinigungsplan, wer putzt wann, Hinweise zu Gästen, freie Zeiträume. Antworte in reply kurz auf Deutsch, nur mit den Daten unten, Datum als TT.MM., Wohnungen mit Straßennamen, *fett* für Überschriften, höchstens etwa 2000 Zeichen. Ohne Zeitraum: die nächsten 14 Tage. " +
+        "Preise, Umsätze, Provisionen, Buchungskanäle, Telefonnummern und E-Mails von Gästen hast du nicht und gibst du nie heraus; sag freundlich, dass das nur die Inhaber sehen. Gäste anschreiben, Buchungen oder Preise ändern geht hier nicht; verweise auf Daniel.\n" +
+        "- time_answer: Bestätigen oder Ablehnen einer offenen Check-in/Check-out-Anfrage (event_id, accept, time HH:MM).\n- confirm / cancel: Bestätigen oder Verwerfen der vorgeschlagenen Aktion.",
+      `Offene Zeit-Anfragen: ${JSON.stringify(evs)}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nÜberblick: ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von ${cl.name}: ${text}`,
+      { type: "object", additionalProperties: false, properties: { action: { type: "string", enum: ["info", "time_answer", "confirm", "cancel"] }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" }, reply: { type: "string" } }, required: ["action", "event_id", "accept", "time", "reply"] }, "medium");
+    if (!plan) return await sendText(from, "Die KI ist gerade nicht erreichbar. Bitte im Cockpit nachsehen: https://kodi-ferienwohnungen.github.io/cockpit/");
+    if (plan.action === "confirm") {
+      if (pending?.type !== "clean_answer") return await sendText(from, "Es gibt gerade nichts zu bestätigen.");
+      await save({ pending: null }); return await sendText(from, await cleanerAnswer(pending, cl));
+    }
+    if (plan.action === "cancel") { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts geändert."); }
+    if (plan.action === "time_answer") {
+      const ev: any = evs.find((e: any) => String(e.id) === plan.event_id);
+      if (!ev) return await sendText(from, "Welche Anfrage meinst du? Ich finde gerade keine offene Zeit-Anfrage dazu.");
+      const time = plan.time || ev.requested_time || "";
+      if (plan.accept && !/^\d{1,2}:\d{2}$/.test(time)) return await sendText(from, "Welche Uhrzeit soll ich eintragen?");
+      const label = ev.time_type === "checkout" ? "Check-out" : "Check-in";
+      const p = { type: "clean_answer", event_id: ev.id, accept: plan.accept, time };
+      await save({ pending: p });
+      return await sendText(from, `${plan.accept ? `Ich bestätige ${label} ${time} Uhr` : `Ich lehne ${label}`} für ${ev.apartment} am ${de(ev.time_type === "checkout" ? ev.departure : ev.arrival)}${plan.accept ? "" : " ab"}. Der Gast bekommt automatisch Bescheid. Passt das? Antworte mit *ok*.`);
+    }
+    return await sendText(from, plan.reply || "Wie kann ich helfen?");
+  } catch (e) {
+    console.error("cleaner bot", (e as Error).message);
+    return await sendText(from, "Da ist etwas schiefgegangen. Es wurde nichts geändert.");
+  }
+}
+
 Deno.serve(async (req) => {
   const c = await config();
   const u = new URL(req.url);
@@ -414,6 +498,7 @@ Deno.serve(async (req) => {
       return Response.json(await graph(`${c.wa_waba_id}/message_templates`, { name: TPL.name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: TPL.text, example: { body_text: [TPL.example] } }] }));
     }
     if (u.searchParams.get("snapshot") === "1") return Response.json(await snapshot());
+    if (u.searchParams.get("snapshot") === "cleaner") return Response.json(await cleanerSnapshot());
     // Nur lesen: Belegung prüfen (?check=1&apt=&arr=&dep=)
     if (u.searchParams.get("check") === "1") return Response.json(await overlaps(Number(u.searchParams.get("apt")), u.searchParams.get("arr")!, u.searchParams.get("dep")!).then((l) => l.map((b: any) => ({ id: b.id, guest: b["guest-name"], arrival: b.arrival, departure: b.departure, type: b.type }))));
     // Nur lesen: freie Nächte (?free=1&apt=&from=&to=)
@@ -451,9 +536,10 @@ Deno.serve(async (req) => {
       const { error: dup } = await admin.from("wa_bot_log").insert({ wamid: m.id, phone: m.from, direction: "in", body: m.text?.body ?? `[${m.type}]` });
       if (dup) continue;
       const me = owners(c).find((o) => o.phone === m.from);
-      if (!me) continue; // nur Inhaber dürfen Befehle geben
+      const cl = me ? null : await cleanerOf(c, m.from);
+      if (!me && !cl) continue; // nur Inhaber und freigegebene Reinigungskräfte
       if (m.type !== "text") { await sendText(m.from, "Ich verstehe bisher nur Textnachrichten."); continue; }
-      await handle(me, String(m.text?.body ?? ""));
+      if (me) await handle(me, String(m.text?.body ?? "")); else await handleCleaner(cl!, String(m.text?.body ?? ""));
     }
   })();
   // @ts-ignore EdgeRuntime gibt es in Supabase Edge Functions
