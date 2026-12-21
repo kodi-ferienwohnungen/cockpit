@@ -107,7 +107,7 @@ function owners(c: Record<string, string>): Owner[] {
   try { const l = JSON.parse(c.wa_owners ?? "[]"); if (Array.isArray(l) && l.length) return l.filter((o) => o?.phone).map((o) => ({ name: String(o.name ?? ""), phone: String(o.phone).replace(/\D/g, "") })); } catch { /* ignore */ }
   return c.wa_owner_phone ? [{ name: "Daniel", phone: c.wa_owner_phone }] : [];
 }
-const TEAM_TPL = { name: "team_info", text: "Hallo {{1}}, kurze Info aus dem KoDi Cockpit: {{2}}", example: ["Daniel", "Serkan hat der Familie Meier geantwortet, dass ein später Check-out bis 12 Uhr klappt."] };
+const TEAM_TPL = { name: "team_info", text: "Hallo {{1}}, kurze Info aus dem KoDi Cockpit: {{2}} Viele Grüße, dein KoDi Assistent", example: ["Daniel", "Serkan hat der Familie Meier geantwortet, dass ein später Check-out bis 12 Uhr klappt."] };
 
 // Anderen Inhabern Bescheid geben (frei, wenn sie in den letzten 23 h geschrieben haben, sonst per Vorlage)
 async function teamInfo(actor: Owner, text: string) {
