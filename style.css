@@ -280,6 +280,7 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .pcal td.past{opacity:.45}
 .cb{display:block;width:100%;border:0;border-radius:8px;padding:5px 4px;font:inherit;font-size:12px;font-weight:700;line-height:1.2;color:#fff;cursor:pointer;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cb small{display:block;font-weight:500;font-size:11px;opacity:.9}
+.cb small.tt{white-space:normal;margin-top:3px;padding:1px 2px;border-radius:4px;background:rgba(255,255,255,.25);font-weight:700;opacity:1}
 .cb.c1{background:#177a63}.cb.c2{background:#3d64b8}.cb.c3{background:#b45f3c}.cb.c4{background:#7a4fb0}.cb.c5{background:#a8860c}.cb.c6{background:#2f8a9a}
 .cb.none{background:var(--panel);color:var(--warm);box-shadow:inset 0 0 0 2px var(--warm)}
 .cb.same{outline:2px solid var(--warm);outline-offset:1px}
