@@ -8,7 +8,7 @@ self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil(myRole().then((role) => {
     let title = d.title || "KoDi Cockpit", body = d.body || "";
-    if (role === "cleaning") for (const [r, s] of STREET) { title = title.replace(r, s); body = body.replace(r, s); }
+    if (role === "cleaning" || role === "cleaner") for (const [r, s] of STREET) { title = title.replace(r, s); body = body.replace(r, s); }
     return self.registration.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", data: { url: d.url || "./" } });
   }));
 });

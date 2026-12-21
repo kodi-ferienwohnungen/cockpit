@@ -17,7 +17,7 @@ const eur = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", c
 // Putzfirma kennt die Wohnungen unter den Straßennamen
 const STREET = [[/for[eêè]t/i, "Jürgenohl"], [/soleil/i, "Marktstraße"], [/barr[eèé]t/i, "Schilderstraße"]];
 const street = (n) => STREET.find(([r]) => r.test(String(n || "")))?.[1];
-const short = (n) => (typeof role !== "undefined" && role === "cleaning" && street(n)) || String(n || "").split("/").pop().trim();
+const short = (n) => (typeof role !== "undefined" && (role === "cleaning" || role === "cleaner") && street(n)) || String(n || "").split("/").pop().trim();
 const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
 const nights = (b) => diff(b.departure) - diff(b.arrival);
@@ -63,7 +63,10 @@ async function load() {
     // Rolle für den Service Worker merken (Push-Texte mit Straßennamen für die Putzfirma)
     try { caches.open("kodi-meta").then((c) => c.put("role", new Response(role))); } catch {}
     try { localStorage.setItem("kodi-cache", JSON.stringify(data)); } catch {}
+    if (role === "cleaner") team = data.team ?? [];
     render();
+    // Einzelne Reinigungskraft (z. B. Bianca): nur eigene Reinigungen, keine Anfragen und kein Team
+    if (role === "cleaner") return;
     loadEvents();
     loadTeam();
   } catch (e) {
@@ -76,7 +79,7 @@ async function load() {
 document.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("click", load));
 
 // ---------- Navigation ----------
-function views() { return role === "cleaning" ? ["reinigung", "kalender"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
+function views() { return role === "cleaner" ? ["reinigung"] : role === "cleaning" ? ["reinigung", "kalender"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
 function show() {
   const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0];
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
@@ -88,6 +91,8 @@ addEventListener("hashchange", show);
 
 // ---------- Darstellung ----------
 function render() {
+  document.body.classList.toggle("is-cleaner", role === "cleaner");
+  if (role === "cleaner") { $("rein-title").textContent = `Hallo ${data.me?.name ?? ""}`; $("rein-sub").textContent = "Hier siehst du, wann und wo du putzt und ab welcher Uhrzeit."; }
   show();
   renderPlan();
   if (role !== "owner" && role !== "cleaning") return;
@@ -453,7 +458,7 @@ const ttChg = (c) => [coT(c) !== "10:00" ? `Check-out ${coT(c)}` : "", c.sameDay
 const ttHtml = (c) => ttChg(c).length ? `<small class="tt">🕐 ${esc(ttChg(c).join(" · ")).replace(/Check-/g, "Check\u2011")}</small>` : "";
 const nextTxt = (c) => c.nextArrival ? (c.sameDay ? `Neue Gäste am selben Tag, Check-in ab ${ciT(c)}` : `Nächste Anreise ${fmtS(c.nextArrival)}, Check-in ab ${ciT(c)}`) + (c.nextGuests ? ` · ${c.nextGuests} Pers.` : "") : "Danach keine Buchung";
 function renderPlanCal() {
-  const mode = planMode || (role === "cleaning" ? "kal" : "list");
+  const mode = role === "cleaner" ? "kal" : planMode || (role === "cleaning" ? "kal" : "list");
   document.querySelectorAll(".plan-mode .btn").forEach((b) => b.classList.toggle("pri", b.dataset.mode === mode));
   $("plan-cal").hidden = mode !== "kal"; $("plan").hidden = mode === "kal";
   if (mode !== "kal") return;
@@ -502,7 +507,7 @@ function renderPlanCal() {
     <div class="pc-legend"><span><i class="occ"></i>Gäste in der Wohnung</span><span><i class="none"></i>Noch niemand eingeteilt</span><span><i class="same"></i>Neue Gäste am selben Tag</span><span>🕐 Geänderte Check-out/Check-in-Zeit</span></div>
     <div class="cal pcal${tall ? " tall" : ""}" data-m="${y}-${m}"><table>${h}</table></div>
     ${mlist}
-    <p class="sub">Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen zum Einteilen von Putzkraft und Uhrzeit.</p>`;
+    <p class="sub">${role === "cleaner" ? "Am Reinigungstag steht, ab wann du putzt. ⚠️ = besonderer Hinweis. Antippen für Details." : "Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen zum Einteilen von Putzkraft und Uhrzeit."}</p>`;
   // zum heutigen Tag scrollen (bzw. Position behalten)
   const box = $("plan-cal").querySelector(".pcal"), cw = box.querySelector("tr").cells[1]?.offsetWidth || 70;
   if (!tall) box.scrollLeft = keepX ?? (y === D0.getFullYear() && m === D0.getMonth() ? Math.max(0, (D0.getDate() - 3) * cw) : 0);
@@ -521,11 +526,20 @@ $("plan-cal").addEventListener("click", (e) => {
   if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
   const ch = e.target.closest(".cb"); if (!ch) return;
   const cl = (data.cleaning ?? []).find((x) => String(x.id) === ch.dataset.id);
+  if (cl && role === "cleaner") return showMine(cl);
   if (cl && team.length) return openAssign(cl);
   planMode = "list"; renderPlanCal();
   const row = $("clean-" + ch.dataset.id); if (!row) return;
   row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
 });
+// Nur ansehen (einzelne Reinigungskraft): Wohnung, Tag, ab wann, Check-out und nächste Anreise
+function showMine(c) {
+  $("dlg-body").innerHTML = `<h2>${esc(short(c.apartment))}</h2><p class="sub">Reinigung am ${esc(fmt(parse(c.date), { weekday: "long", day: "numeric", month: "long" }))}</p>
+    <p><b>Ab ${esc(startOf(c))} Uhr</b><br>Check-out der Gäste bis ${esc(coT(c))}${coT(c) !== "10:00" ? " (geändert)" : ""}<br>${esc(nextTxt(c))}</p>
+    ${c.hint || c.nextHint ? `<p class="hint">⚠️ ${esc(c.hint || c.nextHint)}</p>` : ""}
+    <p class="sub">Änderungen bitte über Serkan.</p>`;
+  $("dlg").showModal();
+}
 // Reinigung direkt im Kalender einteilen (Putzkraft und Uhrzeit)
 function openAssign(c) {
   const opts = `<option value="">Noch niemand</option>` + team.map((m) => `<option value="${m.id}"${m.id === c.cleanerId ? " selected" : ""}>${esc(m.name)}</option>`).join("");
