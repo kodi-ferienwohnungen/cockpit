@@ -12,6 +12,7 @@ const diff = (s) => Math.round((parse(s) - D0) / 864e5);
 const day = (n) => { const d = new Date(D0); d.setDate(d.getDate() + n); return d; };
 const fmt = (d, o) => d.toLocaleDateString("de-DE", o);
 const fmtS = (s) => fmt(parse(s), { weekday: "short", day: "numeric", month: "numeric" });
+const eurS = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: Number(n) % 1 ? 2 : 0 });
 const eur = (n) => Number(n || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 // Putzfirma kennt die Wohnungen unter den Straßennamen
 const STREET = [[/for[eêè]t/i, "Jürgenohl"], [/soleil/i, "Marktstraße"], [/barr[eèé]t/i, "Schilderstraße"]];
@@ -431,7 +432,7 @@ function renderPlan() {
     last = c.date;
     const nxt = c.nextArrival ? (c.sameDay ? `Neue Gäste heute ab ${c.nextCheckin}` : `Nächste Anreise ${fmtS(c.nextArrival)}`) + ` · ${c.nextGuests} Pers.` : "Danach keine Buchung";
     const who = team.length ? `<div class="asg"><select class="who${c.cleanerId ? "" : " none"}" data-id="${esc(c.id)}" aria-label="Reinigungskraft">${opts(c.cleanerId)}</select><label class="when">ab <select class="at" data-id="${esc(c.id)}" aria-label="Uhrzeit Reinigung">${timeOpts(startOf(c))}</select></label></div>` : (c.cleanStart ? `<small>Reinigung ab ${esc(c.cleanStart)}</small>` : "");
-    return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}</div></div>`;
+    return `${head}<div class="row" id="clean-${esc(c.id)}"><div class="t"><div>${esc(short(c.apartment))}<small>Abreise bis ${esc(c.checkout)} · ${esc(nxt)}</small></div>${c.hint ? `<span class="hint">⚠️ Abreisende Gäste: ${esc(c.hint)}</span>` : ""}${c.nextHint ? `<span class="hint">⚠️ Neue Gäste: ${esc(c.nextHint)}</span>` : ""}${who}<button type="button" class="btn exbtn" data-ex="${esc(c.id)}">${(c.extras ?? []).length ? `Mehraufwand${exT(c).replace(" · ", " ")}` : "+ Mehraufwand"}</button></div></div>`;
   }).join("") || '<p class="empty">Keine Reinigungen in dieser Auswahl.</p>';
   renderPlanCal();
 }
@@ -443,6 +444,7 @@ try { planMode = localStorage.getItem("kodi-planmode"); } catch {}
 const aptKey = (n) => { const s = String(n || "").toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
 const flatLabel = (n) => short(n).replace(/\s*No\.?°?\s*\d+\s*$/i, "").replace(/^(la|le|les)\s+/i, "");
 const hm = (t) => String(t || "").replace(/:00$/, "");
+const exT = (c) => { const t = (c.extras ?? []).reduce((a, x) => a + Number(x.amount || 0), 0); return t ? ` · +${esc(eurS(t))}` : ""; };
 const startOf = (c) => c.cleanStart || (c.checkout && c.checkout !== "00:00" ? c.checkout : "10:00");
 function renderPlanCal() {
   const mode = planMode || (role === "cleaning" ? "kal" : "list");
@@ -465,7 +467,7 @@ function renderPlanCal() {
     const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k);
     const cs = p.filter((c) => Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))).filter((c) => c.date === k);
     const td = k === iso(D0);
-    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}</small></button>`).join("")}</td>`;
+    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}${exT(c)}</small></button>`).join("")}</td>`;
   }).join("")}</tr>`).join("");
   const tall = matchMedia("(max-width: 700px)").matches, curM = y === D0.getFullYear() && m === D0.getMonth();
   if (tall) {
@@ -476,7 +478,7 @@ function renderPlanCal() {
     const cell = (fl, d) => {
       const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k), tdy = k === iso(D0);
       const cs = p.filter((c) => (Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))) && c.date === k);
-      return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${tdy ? " today" : ""}">${tdy && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}</small></button>`).join("")}</td>`;
+      return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${tdy ? " today" : ""}">${tdy && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}${exT(c)}</small></button>`).join("")}</td>`;
     };
     h = `<colgroup><col class="dn">${flats.map(() => "<col>").join("")}</colgroup><tr><th class="dname">Tag</th>${flats.map((fl) => `<th>${esc(flatLabel(fl.name))}</th>`).join("")}</tr>` +
       (startI ? `<tr><td class="more" colspan="${flats.length + 1}"><button type="button" class="btn" data-past>Frühere Tage zeigen</button></td></tr>` : "") +
@@ -526,7 +528,30 @@ function openAssign(c) {
     ${c.hint || c.nextHint ? `<p class="hint">⚠️ ${esc(c.hint || c.nextHint)}</p>` : ""}
     <label class="fld">Wer putzt?<select id="as-who">${opts}</select></label>
     <label class="fld">Ab wann?<select id="as-at">${timeOpts(startOf(c))}</select></label>
-    <div class="dlg-act"><button type="button" class="btn pri" id="as-save">Speichern</button><button type="button" class="btn" id="as-list">In der Liste zeigen</button></div><p class="msg" id="as-msg"></p>`;
+    <div class="dlg-act"><button type="button" class="btn pri" id="as-save">Speichern</button><button type="button" class="btn" id="as-list">In der Liste zeigen</button></div><p class="msg" id="as-msg"></p>
+    <div class="ex-box"><h3>Mehraufwand</h3><div id="ex-list"></div>
+      <div class="ex-add"><label class="fld">Betrag in €<input id="ex-amt" inputmode="decimal" placeholder="z. B. 10"></label><label class="fld">Grund<input id="ex-why" maxlength="200" placeholder="z. B. Küche stark verschmutzt"></label></div>
+      <button type="button" class="btn" id="ex-add">Mehraufwand eintragen</button><p class="msg" id="ex-msg"></p><p class="sub">Kommt in die Reinigungs-Abrechnung des Monats.</p></div>`;
+  const exList = () => { $("ex-list").innerHTML = (c.extras ?? []).map((x) => `<div class="ex-row"><b>${esc(eurS(x.amount))}</b><span>${esc(x.reason)}${x.by ? `<small>${esc(x.by)}</small>` : ""}</span><button type="button" class="btn" data-exdel="${esc(x.id)}" aria-label="Löschen">✕</button></div>`).join("") || '<p class="sub">Noch nichts eingetragen.</p>'; };
+  exList();
+  $("ex-list").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-exdel]"); if (!b) return;
+    b.disabled = true;
+    try { await api("?action=extra_delete", { method: "POST", body: JSON.stringify({ id: Number(b.dataset.exdel) }) }); c.extras = (c.extras ?? []).filter((x) => String(x.id) !== b.dataset.exdel); exList(); renderPlan(); renderPlanCal(); }
+    catch (err) { b.disabled = false; $("ex-msg").textContent = "Löschen hat nicht geklappt: " + err.message; }
+  });
+  $("ex-add").addEventListener("click", async (e) => {
+    const amount = Number($("ex-amt").value.replace(",", ".")), reason = $("ex-why").value.trim();
+    if (!(amount > 0 && amount <= 1000)) { $("ex-msg").textContent = "Bitte einen Betrag eingeben."; return; }
+    if (!reason) { $("ex-msg").textContent = "Bitte kurz den Grund angeben."; return; }
+    e.target.disabled = true; $("ex-msg").textContent = "Speichere …";
+    try {
+      const r = await api("?action=extra_add", { method: "POST", body: JSON.stringify({ booking_id: c.id, date: c.date, apartment: c.apartment, amount, reason }) });
+      c.extras = [...(c.extras ?? []), { id: r.id, amount: r.amount ?? amount, reason, by: r.by }];
+      $("ex-amt").value = ""; $("ex-why").value = ""; $("ex-msg").textContent = "Eingetragen ✓"; exList(); renderPlan(); renderPlanCal();
+    } catch (err) { $("ex-msg").textContent = "Speichern hat nicht geklappt: " + err.message; }
+    finally { e.target.disabled = false; }
+  });
   $("dlg").showModal();
   $("as-list").addEventListener("click", () => {
     $("dlg").close(); planMode = "list"; renderPlanCal();
@@ -552,6 +577,10 @@ $("plan").addEventListener("change", async (e) => {
   try { await api("?action=assign", { method: "POST", body: JSON.stringify({ booking_id: c.id, cleaner_id: c.cleanerId ?? null, start_time: c.cleanStart ?? null, note: c.cleanNote ?? null }) }); }
   catch (err) { [c.cleanerId, c.cleanStart] = before; alertMsg("Speichern hat nicht geklappt: " + err.message); renderPlan(); }
   finally { s.disabled = false; }
+});
+$("plan").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ex]"); if (!b) return;
+  const c = data.cleaning.find((x) => String(x.id) === b.dataset.ex); if (c) openAssign(c);
 });
 function alertMsg(t) { $("team-msg").textContent = t; }
 

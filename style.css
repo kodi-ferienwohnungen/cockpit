@@ -324,3 +324,9 @@ body:not(.is-cleaning) .cal-clean{display:none}
 .pcal.tall td.more{height:auto;padding:8px;text-align:center}
 .pcal.tall .cb{white-space:normal}
 .pcal.tall tr.msep td{height:auto;padding:10px 8px 6px;text-align:left;font-weight:700;color:var(--ink);background:var(--bg)}
+.ex-box{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.ex-box h3{margin:0 0 8px;font-size:16px}
+.ex-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}.ex-row b{min-width:64px}.ex-row span{flex:1}.ex-row small{display:block;color:var(--mute);font-size:12px}.ex-row .btn{min-height:32px;padding:0 10px}
+.ex-add{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;margin-top:8px}.ex-add input{width:100%}
+.exbtn{margin-top:6px;min-height:32px;font-size:13px;padding:0 10px;align-self:flex-start}
+.fld input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit;box-sizing:border-box}
+.ex-add .fld{margin-top:4px}
