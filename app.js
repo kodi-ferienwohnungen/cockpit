@@ -98,7 +98,7 @@ function render() {
   const flats = (data.apartments ?? []).sort((a, b) => num(a) - num(b));
   // Putzfirma: Belegung mit Namen und Personenzahl (ohne Preise)
   document.body.classList.toggle("is-cleaning", role === "cleaning");
-  if (role === "cleaning") { cal(B, flats); return; }
+  if (role === "cleaning") { cal(B, flats); loadCodesR(); return; }
 
   // Heute
   const arr = real.filter((b) => diff(b.arrival) === 0), dep = real.filter((b) => diff(b.departure) === 0);
@@ -664,17 +664,21 @@ function renderTpl() {
   $("tpl-hist").innerHTML = tplData.history.map((h) => `<div class="row"><div class="t">${esc(name(h.template_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)}${h.apartment ? " · " + esc(short(h.apartment)) : ""}</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") || '<p class="empty">Noch nichts gesendet.</p>';
 }
 // Schlüsselkasten-Codes je Wohnung (ersetzen {Code} in den Vorlagen)
-function renderCodes() {
+// Inhaber: Karte auf der Vorlagen-Seite; Putzfirma: Karte oben in der Reinigung (codes-form-r)
+function renderCodes(id = "codes-form", C = tplData?.codes ?? {}) {
   const flats = [...(data?.apartments ?? [])].sort((a, b) => (Number(String(a.name).match(/(\d+)\s*$/)?.[1]) || 9) - (Number(String(b.name).match(/(\d+)\s*$/)?.[1]) || 9));
-  const C = tplData.codes ?? {};
-  $("codes-form").innerHTML = flats.map((f) => `<label class="fld">${esc(short(f.name))}<input name="${f.id}" value="${esc(C[f.id] ?? "")}" maxlength="20" inputmode="numeric" autocomplete="off" placeholder="z. B. 1234"></label>`).join("")
-    + `<div class="tools"><button class="btn pri" type="submit">Codes speichern</button><span class="msg" id="codes-msg"></span></div>`;
+  $(id).innerHTML = flats.map((f) => `<label class="fld">${esc(short(f.name))}<input name="${f.id}" value="${esc(C[f.id] ?? "")}" maxlength="20" inputmode="numeric" autocomplete="off" placeholder="z. B. 1234"></label>`).join("")
+    + `<div class="tools"><button class="btn pri" type="submit">Codes speichern</button><span class="msg"></span></div>`;
 }
-$("codes-form").addEventListener("submit", async (e) => {
+async function loadCodesR() {
+  $("codes-card-r").hidden = false;
+  try { renderCodes("codes-form-r", (await api("?action=codes_get")).codes ?? {}); } catch (e) { $("codes-form-r").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+for (const id of ["codes-form", "codes-form-r"]) $(id).addEventListener("submit", async (e) => {
   e.preventDefault();
   const codes = {}; for (const i of e.target.querySelectorAll("input")) codes[i.name] = i.value.trim();
-  const m = $("codes-msg"); m.textContent = "Speichere …";
-  try { const r = await api("?action=codes_save", { method: "POST", body: JSON.stringify({ codes }) }); tplData.codes = r.codes; m.textContent = "Gespeichert ✓"; }
+  const m = e.target.querySelector(".msg"); m.textContent = "Speichere …";
+  try { const r = await api("?action=codes_save", { method: "POST", body: JSON.stringify({ codes }) }); if (tplData) tplData.codes = r.codes; m.textContent = "Gespeichert ✓"; }
   catch (err) { m.textContent = err.message; }
 });
 function renderAr() {

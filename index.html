@@ -80,6 +80,7 @@
 
   <section class="view" id="v-reinigung">
     <div class="top"><div><h1>Reinigungsplan</h1><p>Zeit-Anfragen von Gästen, neue Buchungen und Stornos, dazu alle Reinigungen der nächsten Wochen</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="card" id="codes-card-r" hidden><h2>Schlüsselkasten-Codes</h2><p class="sub">Wenn ihr einen Code am Schlüsselkasten ändert, tragt ihn hier ein. Die Gäste bekommen am Anreisetag automatisch den neuen Code.</p><form id="codes-form-r" class="codes"></form></div>
     <div class="card"><h2>Anfragen und Meldungen</h2><div id="events"><p class="empty">Lade …</p></div></div>
     <div class="card" id="team-card"><h2>Team</h2><p class="sub">Lege deine Reinigungskräfte an und teile sie unten den Reinigungen zu. Jede Kraft bekommt einen eigenen Kalender-Link: Ihre Reinigungen erscheinen dann automatisch in ihrem Handy-Kalender.</p><div id="team"><p class="empty">Lade …</p></div>
       <form id="team-form" class="pf team-add"><input type="text" id="tm-name" placeholder="Name" maxlength="60" required><input type="tel" id="tm-phone" placeholder="Handynummer (für WhatsApp, optional)" maxlength="40"><button class="btn pri" type="submit">Hinzufügen</button></form><p class="msg" id="team-msg"></p></div>
@@ -111,6 +112,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=55"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>
