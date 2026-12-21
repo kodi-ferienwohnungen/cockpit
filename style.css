@@ -310,3 +310,16 @@ body:not(.is-cleaning) .cal-clean{display:none}
 /* Einteilen-Dialog im Reinigungskalender */
 .fld{display:grid;gap:6px;margin:14px 0 0;font-weight:600;font-size:14px}
 .fld select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
+
+/* Reinigungskalender hochkant (Handy): Tage untereinander, Wohnungen nebeneinander */
+.pcal.tall{overflow:visible}
+.pcal.tall table{width:100%;min-width:0;table-layout:fixed}
+.pcal.tall col{width:auto}.pcal.tall col.dn{width:62px}
+.pcal.tall th{height:40px;font-size:13px;color:var(--ink);font-weight:600;position:sticky;top:0;z-index:2;background:var(--panel)}
+.pcal.tall th.dname{font-weight:500;color:var(--mute);text-align:left;padding:0 8px;position:static;background:none;border-left:0;white-space:nowrap}
+.pcal.tall tr.we th.dname{color:var(--ink)}
+.pcal.tall th.dname.today{background:var(--acc);color:#fff;border-radius:10px 0 0 10px;font-weight:700}
+.pcal.tall td{height:54px}
+.pcal.tall td.today{box-shadow:inset 0 2px 0 var(--acc),inset 0 -2px 0 var(--acc)}
+.pcal.tall td.more{height:auto;padding:8px;text-align:center}
+.pcal.tall .cb{white-space:normal}

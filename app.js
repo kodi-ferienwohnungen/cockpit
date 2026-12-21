@@ -438,7 +438,7 @@ function renderPlan() {
 $("plan-filter").addEventListener("change", renderPlan);
 
 // ---------- Reinigungsplan als Monatskalender ----------
-let planMode = null, planMonth = null;
+let planMode = null, planMonth = null, planShowPast = false;
 try { planMode = localStorage.getItem("kodi-planmode"); } catch {}
 const aptKey = (n) => { const s = String(n || "").toLowerCase(); return s.includes("for") ? "a1" : s.includes("soleil") ? "a2" : s.includes("barr") ? "a3" : "a0"; };
 const flatLabel = (n) => short(n).replace(/\s*No\.?°?\s*\d+\s*$/i, "").replace(/^(la|le|les)\s+/i, "");
@@ -467,6 +467,18 @@ function renderPlanCal() {
     const td = k === iso(D0);
     return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${td ? " today" : ""}">${td && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}</small></button>`).join("")}</td>`;
   }).join("")}</tr>`).join("");
+  const tall = matchMedia("(max-width: 700px)").matches, curM = y === D0.getFullYear() && m === D0.getMonth();
+  if (tall) {
+    const startI = curM && !planShowPast ? Math.max(0, D0.getDate() - 2) : 0;
+    const cell = (fl, d) => {
+      const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k), tdy = k === iso(D0);
+      const cs = p.filter((c) => (Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))) && c.date === k);
+      return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}${tdy ? " today" : ""}">${tdy && occ ? '<i class="herecell" title="Gäste sind gerade da"></i>' : ""}${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(startOf(c)))}</small></button>`).join("")}</td>`;
+    };
+    h = `<colgroup><col class="dn">${flats.map(() => "<col>").join("")}</colgroup><tr><th class="dname">Tag</th>${flats.map((fl) => `<th>${esc(flatLabel(fl.name))}</th>`).join("")}</tr>` +
+      (startI ? `<tr><td class="more" colspan="${flats.length + 1}"><button type="button" class="btn" data-past>Frühere Tage zeigen</button></td></tr>` : "") +
+      days.slice(startI).map((d) => `<tr class="${iso(d) === iso(D0) ? "trow-today" : ""}${d.getDay() === 0 || d.getDay() === 6 ? " we" : ""}"><th class="dname${iso(d) === iso(D0) ? " today" : ""}">${esc(fmt(d, { weekday: "short" }))} ${d.getDate()}.</th>${flats.map((fl) => cell(fl, d)).join("")}</tr>`).join("");
+  }
   const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
   const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
   const pm = person ? team.find((t) => t.id === Number(f)) : null;
@@ -476,21 +488,23 @@ function renderPlanCal() {
   const oldBox = $("plan-cal").querySelector(".pcal"), keepX = oldBox && oldBox.dataset.m === `${y}-${m}` ? oldBox.scrollLeft : null;
   $("plan-cal").innerHTML = `${person ? `<div class="pc-back"><button type="button" class="btn" data-all>← Zurück zu allen Reinigungen</button></div>` : ""}<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${person ? esc(person) + ": " : ""}${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
     <div class="pc-legend"><span><i class="occ"></i>Gäste in der Wohnung</span><span><i class="none"></i>Noch niemand eingeteilt</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
-    <div class="cal pcal" data-m="${y}-${m}"><table>${h}</table></div>
+    <div class="cal pcal${tall ? " tall" : ""}" data-m="${y}-${m}"><table>${h}</table></div>
     ${mlist}
     <p class="sub">Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen zum Einteilen von Putzkraft und Uhrzeit.</p>`;
   // zum heutigen Tag scrollen (bzw. Position behalten)
   const box = $("plan-cal").querySelector(".pcal"), cw = box.querySelector("tr").cells[1]?.offsetWidth || 70;
-  box.scrollLeft = keepX ?? (y === D0.getFullYear() && m === D0.getMonth() ? Math.max(0, (D0.getDate() - 3) * cw) : 0);
+  if (!tall) box.scrollLeft = keepX ?? (y === D0.getFullYear() && m === D0.getMonth() ? Math.max(0, (D0.getDate() - 3) * cw) : 0);
 }
+matchMedia("(max-width: 700px)").addEventListener("change", () => { if (data && !$("plan-cal").hidden) renderPlanCal(); });
 document.querySelector(".plan-mode").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mode]"); if (!b) return;
   planMode = b.dataset.mode; try { localStorage.setItem("kodi-planmode", planMode); } catch {}
   renderPlanCal();
 });
 $("plan-cal").addEventListener("click", (e) => {
+  if (e.target.closest("[data-past]")) { planShowPast = true; return renderPlanCal(); }
   const pm = e.target.closest("[data-pm]");
-  if (pm) { planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
+  if (pm) { planShowPast = false; planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
   if (e.target.closest("[data-all]")) { $("plan-filter").value = ""; renderPlan(); $("plan-cal").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
   if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
   const ch = e.target.closest(".cb"); if (!ch) return;
