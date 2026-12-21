@@ -409,10 +409,15 @@ async function cleanerOf(c: Record<string, string>, phone: string): Promise<Clea
   const hit = (data ?? []).find((x) => x.phone && normPhone(x.phone) === phone);
   return hit ? { id: hit.id, name: hit.name, phone } : null;
 }
-// Reinigungs-Abrechnung eines Monats (jede Abreise = eine Reinigung, plus Mehraufwand)
+// Abrechnungszeitraum der Putzfirma (Daniel 21.12.2026): Abrechnung 2 Tage vor Monatsende, also vom Tag nach dem letzten Stichtag bis zum Stichtag
+const monthEnd = (ym: string) => { const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)); return addDays(mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, "0")}-01`, -1); };
+const cutoff = (ym: string) => addDays(monthEnd(ym), -2);
+const nextYm = (ym: string) => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
+// Abrechnung, in deren Zeitraum der Tag fällt
+const periodYm = (d: string) => d > cutoff(ymOf(d)) ? nextYm(ymOf(d)) : ymOf(d);
+// Reinigungs-Abrechnung eines Zeitraums (jede Abreise = eine Reinigung, plus Mehraufwand)
 async function cleaningMonth(ym: string) {
-  const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
-  const first = `${ym}-01`, last = addDays(mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, "0")}-01`, -1);
+  const first = addDays(cutoff(prevYm(ym)), 1), last = cutoff(ym);
   const all: any[] = [];
   for (let page = 1; page <= 5; page++) {
     const r = await smoobu("GET", "/api/reservations", { departureFrom: first, departureTo: last, pageSize: "100", page: String(page) });
@@ -430,23 +435,23 @@ async function cleaningMonth(ym: string) {
   const by: Record<string, number> = {};
   for (const b of list) { const a = (asg ?? []).find((x) => Number(x.booking_id) === Number(b.id)); const n = a?.cleaner_id ? cname.get(a.cleaner_id) ?? "?" : "nicht eingeteilt"; by[n] = (by[n] ?? 0) + 1; }
   const extraSum = (ex ?? []).reduce((t, e) => t + Number(e.amount), 0);
-  return { monat: ym, anzahl: list.length, preis_je_reinigung: price, grundbetrag: list.length * price, mehraufwand: (ex ?? []).map((e) => ({ tag: e.cleaning_date, wohnung: e.apartment, betrag: Number(e.amount), grund: e.reason, von: e.created_by })), mehraufwand_summe: extraSum, gesamt: list.length * price + extraSum, je_kraft: by };
+  return { monat: ym, zeitraum: `${de(first)}–${de(last)}`, von: first, bis: last, anzahl: list.length, preis_je_reinigung: price, grundbetrag: list.length * price, mehraufwand: (ex ?? []).map((e) => ({ tag: e.cleaning_date, wohnung: e.apartment, betrag: Number(e.amount), grund: e.reason, von: e.created_by })), mehraufwand_summe: extraSum, gesamt: list.length * price + extraSum, je_kraft: by };
 }
 const ymOf = (d: string) => d.slice(0, 7);
 const prevYm = (ym: string) => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; };
 const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
 function monthText(m: Awaited<ReturnType<typeof cleaningMonth>>) {
-  return `*Reinigungen ${monthName(m.monat)}*\n🧹 ${m.anzahl} Reinigungen × ${eur(m.preis_je_reinigung)} = ${eur(m.grundbetrag)}\n` +
+  return `*Reinigungen ${monthName(m.monat)}* (${m.zeitraum})\n🧹 ${m.anzahl} Reinigungen × ${eur(m.preis_je_reinigung)} = ${eur(m.grundbetrag)}\n` +
     (m.mehraufwand.length ? `➕ Mehraufwand ${eur(m.mehraufwand_summe)}:\n${m.mehraufwand.map((e) => `• ${de(e.tag)} ${String(e.wohnung ?? "").split(" ")[0]}: ${eur(e.betrag)} (${e.grund})`).join("\n")}\n` : "➕ Kein Mehraufwand\n") +
-    `*Gesamt: ${eur(m.gesamt)}*\n👥 ${Object.entries(m.je_kraft).map(([k, v]) => `${k} ${v}`).join(", ")}`;
+    `*Gesamt: ${eur(m.gesamt)}*` + (Object.keys(m.je_kraft).some((k) => k !== "nicht eingeteilt") ? `\n👥 ${Object.entries(m.je_kraft).map(([k, v]) => `${k} ${v}`).join(", ")}` : "");
 }
 
 async function cleanerSnapshot() {
   const s: any = await snapshot();
   const today = berlinToday();
-  const [cur, prev] = await Promise.all([cleaningMonth(ymOf(today)), cleaningMonth(prevYm(ymOf(today)))]).catch(() => [null, null]);
+  const [cur, prev] = await Promise.all([cleaningMonth(periodYm(today)), cleaningMonth(prevYm(periodYm(today)))]).catch(() => [null, null]);
   return {
-    abrechnung: { aktueller_monat: cur, vormonat: prev },
+    abrechnung: { hinweis: "Abgerechnet wird 2 Tage vor Monatsende; ein Zeitraum geht vom Tag nach dem letzten Stichtag bis zum Stichtag.", laufender_zeitraum: cur, letzter_zeitraum: prev },
     letzte_reinigungen: (s.belegung ?? []).filter((b: any) => !b.gesperrt && b.ab < today && b.ab >= addDays(today, -30)).map((b: any) => ({ booking_id: b.id, tag: b.ab, wohnung: b.wohnung, gast: b.gast })),
     heute: s.heute,
     wohnungen: "Jürgenohl, Marktstraße, Schilderstraße (Goslar). Check-in ab 16:00, Check-out bis 10:00.",
@@ -518,7 +523,7 @@ async function handleCleaner(cl: Cleaner, text: string) {
         "- time_answer: Bestätigen oder Ablehnen einer offenen Check-in/Check-out-Anfrage (event_id, accept, time HH:MM).\n" +
         "- assign: Reinigungskräfte einteilen, tauschen, austragen oder die Uhrzeit einer Reinigung ändern. changes = Liste je betroffener Reinigung aus dem Reinigungsplan: booking_id (aus reinigung), cleaner_id (id aus team; 0 = niemand; -1 = unverändert), start_time (HH:MM; leer = unverändert; 'keine' = Uhrzeit entfernen). Tauschen = zwei Einträge. Ist unklar, welche Reinigung oder Person gemeint ist, nimm info und frag nach.\n" +
         "- extra: Mehraufwand (Zusatzkosten) für eine Reinigung eintragen, z. B. 'Marktstraße gestern 25 Euro extra, Hund, alles voller Haare'. booking_id aus reinigung oder letzte_reinigungen, amount in Euro, reason = kurzer Grund. Fehlt Betrag oder Grund, nimm info und frag nach.\n" +
-        "Fragen zur Abrechnung (Anzahl Reinigungen, Mehraufwand, Summe im Monat) beantwortest du mit info aus abrechnung.\n- confirm / cancel: Bestätigen oder Verwerfen der vorgeschlagenen Aktion.",
+        "Fragen zur Abrechnung (Anzahl Reinigungen, Mehraufwand, Summe) beantwortest du mit info aus abrechnung und nennst den Zeitraum dazu (abgerechnet wird 2 Tage vor Monatsende).\n- confirm / cancel: Bestätigen oder Verwerfen der vorgeschlagenen Aktion.",
       `Offene Zeit-Anfragen: ${JSON.stringify(evs)}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nÜberblick: ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von ${cl.name}: ${text}`,
       { type: "object", additionalProperties: false, properties: { action: { type: "string", enum: ["info", "time_answer", "assign", "extra", "confirm", "cancel"] }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" }, reply: { type: "string" }, amount: { type: "number" }, reason: { type: "string" }, booking_id: { type: "string" },
         changes: { type: "array", items: { type: "object", additionalProperties: false, properties: { booking_id: { type: "string" }, cleaner_id: { type: "integer" }, start_time: { type: "string" } }, required: ["booking_id", "cleaner_id", "start_time"] } } }, required: ["action", "event_id", "accept", "time", "reply", "amount", "reason", "booking_id", "changes"] }, "medium");
@@ -603,9 +608,11 @@ Deno.serve(async (req) => {
     // Nur lesen: freie Nächte (?free=1&apt=&from=&to=)
     if (u.searchParams.get("free") === "1") return Response.json(await freeNights(Number(u.searchParams.get("apt")), u.searchParams.get("from")!, u.searchParams.get("to")!));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
-    // Monatsabrechnung der Reinigung (?cleaning_month=YYYY-MM, ohne Wert = Vormonat; &send=1 schickt sie an die Reinigungskräfte)
+    // Monatsabrechnung der Reinigung (?cleaning_month=YYYY-MM, ohne Wert = zuletzt abgeschlossener Zeitraum; =auto schickt nur am Stichtag; &send=1 schickt sie an die Reinigungskräfte)
     if (u.searchParams.has("cleaning_month")) {
-      const ym = /^\d{4}-\d{2}$/.test(u.searchParams.get("cleaning_month") ?? "") ? u.searchParams.get("cleaning_month")! : prevYm(ymOf(berlinToday()));
+      const q = u.searchParams.get("cleaning_month") ?? "", today = berlinToday();
+      if (q === "auto" && today !== cutoff(ymOf(today))) return Response.json({ skip: true, stichtag: cutoff(ymOf(today)) });
+      const ym = /^\d{4}-\d{2}$/.test(q) ? q : q === "auto" ? ymOf(today) : prevYm(periodYm(today));
       const m = await cleaningMonth(ym);
       if (u.searchParams.get("send") !== "1") return Response.json({ ...m, text: monthText(m) });
       const ids = String(c.wa_bot_cleaner_ids ?? "").split(",").map((x) => Number(x.trim())).filter(Boolean);

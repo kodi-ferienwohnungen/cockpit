@@ -173,8 +173,15 @@ function renderRev() {
     .map((x) => `<div class="kpi${x[2] ? " hot" : ""}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
   $("rev-sm").value = smoobuM ?? ""; $("rev-cc").value = cleanC ?? "";
   $("rev").innerHTML = rev.map(([f, r]) => `<div class="br"><span>${esc(f)}</span><div class="track">${["air", "bkg", "dir"].map((c) => `<i class="${c}" style="width:${(r[c] / max) * 100}%" title="${esc(CH[c] + ": " + eur(r[c]))}"></i>`).join("")}</div><b title="Ergebnis nach Gebühren und Reinigungen (Smoobu anteilig)">${esc(eur(sum(r) - fee(r) - sm / Math.max(1, revFlats.length)))}<small>${esc(eur(sum(r)))} brutto · ${r.n} Reinig. · ${esc(pct(occN(revM, r.id), dim(revM)))} belegt</small></b></div>`).join("");
-  $("rev-clean").innerHTML = `<p class="sub">${k.n} Reinigungen à ${esc(eur(cc))} = ${esc(eur(k.n * cc))}${k.ex ? ` · Mehraufwand ${esc(eur(k.ex))}` : ""} · <b>gesamt ${esc(eur(k.n * cc + k.ex))}</b></p>` +
-    (exM.length ? exM.map((e) => `<div class="row"><span>${esc(fmt(parse(e.cleaning_date), { day: "2-digit", month: "2-digit" }))} · ${esc(String(e.apartment || "").split(" ")[0])}</span><span class="t">${esc(e.reason)}${e.created_by ? ` <small>(${esc(e.created_by)})</small>` : ""}</span><b>${esc(eur(Number(e.amount)))}</b></div>`).join("") : `<p class="empty">Kein Mehraufwand in diesem Monat.</p>`);
+  // Abrechnung der Putzfirma: 2 Tage vor Monatsende, Zeitraum vom Tag nach dem letzten Stichtag bis zum Stichtag
+  const ds = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const pFrom = ds(new Date(revY, revM, -1)), pTo = ds(new Date(revY, revM + 1, -2));
+  if (revM === 0 && !revLoaded[revY - 1]) loadRev(revY - 1);
+  const pB = [...(revData[revY - 1] || []), ...all].filter((b) => chan(b) !== "blk" && b.departure >= pFrom && b.departure <= pTo);
+  const pEx = [...(revExtras[revY - 1] || []), ...exs].filter((e) => e.cleaning_date >= pFrom && e.cleaning_date <= pTo), pExS = pEx.reduce((t, e) => t + Number(e.amount), 0);
+  const dd = (v) => fmt(parse(v), { day: "2-digit", month: "2-digit" });
+  $("rev-clean").innerHTML = `<p class="sub">Zeitraum ${esc(dd(pFrom))}–${esc(dd(pTo))}: ${pB.length} Reinigungen à ${esc(eur(cc))} = ${esc(eur(pB.length * cc))}${pExS ? ` · Mehraufwand ${esc(eur(pExS))}` : ""} · <b>gesamt ${esc(eur(pB.length * cc + pExS))}</b></p>` +
+    (pEx.length ? pEx.map((e) => `<div class="row"><span>${esc(fmt(parse(e.cleaning_date), { day: "2-digit", month: "2-digit" }))} · ${esc(String(e.apartment || "").split(" ")[0])}</span><span class="t">${esc(e.reason)}${e.created_by ? ` <small>(${esc(e.created_by)})</small>` : ""}</span><b>${esc(eur(Number(e.amount)))}</b></div>`).join("") : `<p class="empty">Kein Mehraufwand in diesem Zeitraum.</p>`);
   const mx = Math.max(1, ...months.map(sum));
   $("rev-year-h").textContent = "Jahresübersicht " + revY;
   $("rev-year-sub").textContent = `Brutto ${eur(yGross)} · ${months.reduce((s, r) => s + r.n, 0)} Reinigungen · Auslastung ${yOcc} · nach Abgaben ${eur(yNet)}. Zahlen über den Balken: Ergebnis nach Abgaben. Tippe auf einen Monat, um ihn anzuzeigen.`;
