@@ -612,7 +612,7 @@ async function loadTeam() {
   f.innerHTML = `<option value="">Alle anzeigen</option><option value="0">Noch nicht zugeteilt</option>` + team.map((m) => `<option value="${m.id}">Plan von ${esc(m.name)}</option>`).join("");
   f.value = [...f.options].some((o) => o.value === keep) ? keep : "";
   const count = (id) => (data?.cleaning ?? []).filter((c) => c.cleanerId === id).length;
-  $("team").innerHTML = team.map((m) => `<div class="row trow"><div class="t">${esc(m.name)}<small>${count(m.id) === 1 ? "1 Reinigung" : count(m.id) + " Reinigungen"} zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-plan="${m.id}">Monatsplan</button><button type="button" class="btn" data-cal="${m.id}">Kalender-Link</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
+  $("team").innerHTML = team.map((m) => `<div class="row trow"><div class="t">${esc(m.name)}<small>${count(m.id) === 1 ? "1 Reinigung" : count(m.id) + " Reinigungen"} zugeteilt${m.phone ? " · " + esc(m.phone) : ""}</small></div><button type="button" class="btn" data-plan="${m.id}">Monatsplan</button><button type="button" class="btn" data-cal="${m.id}">Bearbeiten</button></div>`).join("") || '<p class="empty">Noch niemand angelegt.</p>';
   renderPlan();
 }
 $("team-form").addEventListener("submit", async (e) => {
@@ -632,7 +632,9 @@ function showMember(id) {
   const webcal = m.ics.replace(/^https:/, "webcal:");
   const text = `Hallo ${m.name}, hier ist dein Reinigungskalender für die KoDi-Ferienwohnungen. Einmal abonnieren, dann siehst du deine Einsätze immer aktuell im Handy-Kalender:\n${m.ics}`;
   const ph = String(m.phone || "").replace(/[^\d+]/g, "").replace(/^00/, "+").replace(/^0/, "+49").replace(/^\+/, "");
-  $("dlg-body").innerHTML = `<h2>${esc(m.name)}</h2><p class="sub">Persönlicher Kalender mit allen Reinigungen, die ${esc(m.name)} zugeteilt sind. Er aktualisiert sich von selbst.</p>
+  $("dlg-body").innerHTML = `<h2>${esc(m.name)}</h2>
+    <form id="tm-edit" class="pf"><label>Name<input type="text" id="te-name" maxlength="60" required value="${esc(m.name)}"></label><label>Handynummer (für WhatsApp)<input type="tel" id="te-phone" maxlength="40" placeholder="z. B. 0151 12345678" value="${esc(m.phone || "")}"></label><button class="btn pri" type="submit">Speichern</button><p class="msg" id="te-msg"></p></form>
+    <h3>Kalender-Link</h3><p class="sub">Persönlicher Kalender mit allen Reinigungen, die ${esc(m.name)} zugeteilt sind. Er aktualisiert sich von selbst.</p>
     <div class="dlg-act"><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(text)}">Per WhatsApp schicken</a><button type="button" class="btn" id="cal-copy">Link kopieren</button></div>
     <p class="msg" id="cal-msg"></p>
     <h3>So abonniert ${esc(m.name)} den Kalender</h3>
@@ -640,6 +642,14 @@ function showMember(id) {
     <p class="sub"><b>iPhone:</b> <a href="${esc(webcal)}">Diesen Link auf dem iPhone antippen</a> und „Abonnieren“ wählen.</p>
     <div class="danger"><button type="button" class="btn" id="tm-del">${esc(m.name)} entfernen</button><p class="msg" id="tm-msg"></p></div>`;
   $("dlg").showModal();
+  $("tm-edit").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const b = e.submitter; b.disabled = true;
+    try {
+      await api("?action=team_update", { method: "POST", body: JSON.stringify({ id, name: $("te-name").value, phone: $("te-phone").value }) });
+      $("te-msg").textContent = "Gespeichert ✓"; await loadTeam(); renderPlan();
+    } catch (err) { $("te-msg").textContent = err.message; } finally { b.disabled = false; }
+  });
   $("cal-copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(m.ics); $("cal-msg").textContent = "Link kopiert."; } catch { $("cal-msg").textContent = m.ics; } });
   const del = $("tm-del"); let armed = false;
   del.addEventListener("click", async () => {
