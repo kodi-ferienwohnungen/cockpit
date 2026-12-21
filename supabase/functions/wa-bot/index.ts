@@ -3,7 +3,7 @@
 // POST = Nachrichten von Meta, geprüft per X-Hub-Signature-256 (Secret WHATSAPP_APP_SECRET).
 // POST ?token=<webhook_token>&notify=reply_reminder = Erinnerung an Daniel senden (aus reply-reminder).
 // GET  ?token=<webhook_token>&setup=1 = Messaging-Konto für Webhooks der App abonnieren; &create_template=1 = Vorlage einreichen.
-// Befehle werden nur von app_config wa_owner_phone angenommen. Vor jedem Versand an Gäste fragt der Assistent nach.
+// Befehle werden nur von den Inhabern in app_config wa_owners (JSON [{name,phone}], sonst wa_owner_phone) angenommen. Was einer erledigt, erfährt der andere per WhatsApp. Vor jedem Versand an Gäste fragt der Assistent nach.
 import { smoobu } from "./smoobu.ts";
 import { admin, config, notify, claudeJson } from "./lib.ts";
 
@@ -101,6 +101,28 @@ async function snapshot() {
   };
 }
 
+// Berechtigte Personen (Inhaber / Geschäftspartner)
+type Owner = { name: string; phone: string };
+function owners(c: Record<string, string>): Owner[] {
+  try { const l = JSON.parse(c.wa_owners ?? "[]"); if (Array.isArray(l) && l.length) return l.filter((o) => o?.phone).map((o) => ({ name: String(o.name ?? ""), phone: String(o.phone).replace(/\D/g, "") })); } catch { /* ignore */ }
+  return c.wa_owner_phone ? [{ name: "Daniel", phone: c.wa_owner_phone }] : [];
+}
+const TEAM_TPL = { name: "team_info", text: "Hallo {{1}}, kurze Info aus dem KoDi Cockpit: {{2}}", example: ["Daniel", "Serkan hat der Familie Meier geantwortet, dass ein später Check-out bis 12 Uhr klappt."] };
+
+// Anderen Inhabern Bescheid geben (frei, wenn sie in den letzten 23 h geschrieben haben, sonst per Vorlage)
+async function teamInfo(actor: Owner, text: string) {
+  const c = await config();
+  await admin.from("wa_bot_log").insert({ phone: actor.phone, direction: "action", body: `${actor.name}: ${text}`.slice(0, 2000) });
+  for (const o of owners(c).filter((x) => x.phone !== actor.phone)) {
+    const { data: last } = await admin.from("wa_bot_log").select("created_at").eq("phone", o.phone).eq("direction", "in").order("id", { ascending: false }).limit(1).maybeSingle();
+    const open = last && Date.now() - Date.parse(last.created_at) < 23 * 3600e3;
+    if (open) { await sendText(o.phone, `ℹ️ ${actor.name}: ${text}`); continue; }
+    const r = await graph(`${c.wa_phone_id}/messages`, { messaging_product: "whatsapp", to: o.phone, type: "template", template: { name: TEAM_TPL.name, language: { code: "de" },
+      components: [{ type: "body", parameters: [o.name || "du", `${actor.name}: ${text}`.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, " ").slice(0, 900)].map((t) => ({ type: "text", text: t })) }] } });
+    if (r.status >= 300) console.error("team info", JSON.stringify(r.body).slice(0, 300));
+  }
+}
+
 const TPL = {
   name: "antwort_erinnerung",
   text: "Hallo {{1}}, {{2}} ({{3}}) wartet seit über {{4}} Stunden auf eine Antwort: \"{{5}}\" Schreib mir hier einfach, was ich antworten soll, oder schreib Vorschlag. Dein KoDi Assistent",
@@ -162,8 +184,23 @@ async function suggestion(bookingId: number, hint = "") {
 }
 
 // Bestätigte Aktion ausführen
-async function execute(p: Record<string, any>) {
+async function execute(p: Record<string, any>, actor: Owner) {
+  const res = await run(p);
+  if (res.startsWith("Erledigt")) await teamInfo(actor, res.replace(/^Erledigt ✅ /, "").replace("ist raus.", `ist raus: "${String(p.text ?? "").slice(0, 300)}"`)).catch((e) => console.error("teamInfo", (e as Error).message));
+  return res;
+}
+
+// Letzte Nachricht im Gäste-Chat (für den Doppelt-Schutz)
+async function lastMsg(bookingId: number) {
+  const m = await smoobu("GET", `/api/reservations/${bookingId}/messages`, { onlyRelatedToGuest: "false" });
+  const msgs = m?.messages ?? [];
+  return { last: msgs[msgs.length - 1] ?? null, maxId: Math.max(0, ...msgs.map((x: any) => Number(x.id) || 0)) };
+}
+
+async function run(p: Record<string, any>) {
   if (p.type === "send_guest") {
+    const now = await lastMsg(p.booking_id);
+    if (p.seen_max_id && now.last?.type === 2 && Number(now.last.id) > p.seen_max_id) return `Nicht verschickt ❌ ${p.guest} hat inzwischen schon eine Antwort bekommen: "${String(now.last.message ?? "").slice(0, 200)}"`;
     await smoobu("POST", `/api/reservations/${p.booking_id}/messages/send-message-to-guest`, undefined, { messageBody: p.text });
     await admin.from("reply_watch").update({ done: true }).eq("booking_id", p.booking_id).eq("done", false);
     return `Erledigt ✅ Nachricht an ${p.guest} ist raus.`;
@@ -203,25 +240,27 @@ const preview = (p: Record<string, any>) => p.type === "book"
     (p.kind === "block" ? "🔒 Sperre (Eigennutzung)" : `👤 ${[p.first_name, p.last_name].filter(Boolean).join(" ")}, ${p.adults || 1} Erwachsene${p.children ? `, ${p.children} Kinder` : ""}` +
       `\n💶 ${p.price_per_night === 0 ? "kostenlos" : `${eur(p.price_per_night)} pro Nacht, gesamt ${eur(p.price_per_night * nights(p))}`}`) +
     `${p.notice ? `\n📝 ${p.notice}` : ""}\n\nDamit ist der Zeitraum auch auf Airbnb und Booking blockiert. Passt das? Antworte mit *ok*.`
-  : `${p.type === "time_answer" ? (p.accept ? `Ich bestätige ${p.label} ${p.time} Uhr für ${p.guest} (${p.apt}) und schreibe:` : `Ich lehne ${p.label} für ${p.guest} (${p.apt}) ab und schreibe:`) : `Ich schicke an ${p.guest} (${p.apt}):`}\n\n${p.text}\n\nPasst das? Antworte mit *ok*, oder schreib, was ich ändern soll.`;
+  : `${p.warn ? `⚠️ ${p.warn}\n\n` : ""}${p.type === "time_answer" ? (p.accept ? `Ich bestätige ${p.label} ${p.time} Uhr für ${p.guest} (${p.apt}) und schreibe:` : `Ich lehne ${p.label} für ${p.guest} (${p.apt}) ab und schreibe:`) : `Ich schicke an ${p.guest} (${p.apt}):`}\n\n${p.text}\n\nPasst das? Antworte mit *ok*, oder schreib, was ich ändern soll.`;
 
 type Plan = { action: "send_guest" | "suggest" | "time_answer" | "book" | "confirm" | "cancel" | "info"; booking_id: string; event_id: string; accept: boolean; time: string; text: string; hint: string; reply: string;
   apartment_id: string; arrival: string; departure: string; kind: "booking" | "block"; first_name: string; last_name: string; adults: number; children: number; price_per_night: number };
 
-async function handle(from: string, text: string) {
+async function handle(me: Owner, text: string) {
+  const from = me.phone;
   const c = await config();
   const { data: st } = await admin.from("wa_bot_state").select("*").eq("phone", from).maybeSingle();
   const pending = st?.pending as Record<string, any> | null;
   const save = (o: Record<string, unknown>) => admin.from("wa_bot_state").upsert({ phone: from, updated_at: new Date().toISOString(), pending: st?.pending ?? null, context_booking: st?.context_booking ?? null, ...o });
   try {
-    if (pending && pending.type !== "book_draft" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await execute(pending)); }
+    if (pending && pending.type !== "book_draft" && YES.test(text)) { await save({ pending: null }); return await sendText(from, await execute(pending, me)); }
     if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
 
-    const [chats, evs, hist, snap] = await Promise.all([
+    const [chats, evs, hist, snap, team] = await Promise.all([
       openChats(),
       admin.from("events").select("id,booking_id,apartment,time_type,requested_time,guest_message,arrival,departure,status").eq("kind", "time_request").or("status.is.null,status.eq.open").gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).then((r) => r.data ?? []),
       admin.from("wa_bot_log").select("direction,body").eq("phone", from).order("id", { ascending: false }).limit(8).then((r) => (r.data ?? []).reverse()),
       snapshot().catch((e) => ({ fehler: String((e as Error).message).slice(0, 200) })),
+      admin.from("wa_bot_log").select("body,created_at").eq("direction", "action").order("id", { ascending: false }).limit(10).then((r) => r.data ?? []),
     ]);
     const plan = await claudeJson<Plan>(
       "Du bist der WhatsApp-Assistent von Daniel, dem Gastgeber der Ferienwohnungen KoDi / Wohlfühl Oase in Goslar. Daniel gibt dir kurze Befehle. Wähle genau eine Aktion:\n" +
@@ -232,7 +271,7 @@ async function handle(from: string, text: string) {
         "- confirm / cancel: Daniel bestätigt oder verwirft die vorgeschlagene Aktion.\n" +
         "- info: alles andere: jede Frage zum Portal (Belegung, was ist frei, Kalender, Auslastung, Umsatz, Ergebnis, Provisionen, Kanäle, Vergleiche zwischen Monaten oder Wohnungen, Durchschnittspreis pro Nacht, Dienstplan/Reinigungsplan, wer putzt wann, Team, Gäste und ihre Kontaktdaten, Hinweise, Infotexte wie WLAN oder Parken, automatische Nachrichten, offene Nachrichten oder Anfragen) und Unklarheiten. Rechne selbst, wenn nötig (Summen, Durchschnitte, Prozente), und nenne kurz die Grundlage. Antworte in reply auf Deutsch ausschließlich mit den Daten aus dem Portal-Überblick unten, nichts erfinden; fehlt etwas, sag es ehrlich. Umsatz zählt nach Abreisemonat wie im Cockpit. Format für WhatsApp: kurz, übersichtlich, *fett* für Überschriften, eine Zeile pro Eintrag, Datum als TT.MM., Wohnungen mit Straßennamen, passende Emojis sparsam. Kalender oder Dienstplan ohne Zeitraum: die nächsten 14 Tage. Höchstens etwa 2500 Zeichen.\n" +
         "booking_id muss aus den offenen Unterhaltungen oder dem Kontext stammen. Ist unklar, welcher Gast gemeint ist, nimm info und frag nach. Wenn eine vorgeschlagene Aktion offen ist und Daniel Änderungen wünscht, erzeuge dieselbe Aktion neu mit geändertem Text.",
-      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nPortal-Überblick (Buchungen ca. 13 Monate zurück und 12 voraus, Monatszahlen, freie Zeiträume, Reinigungsplan 30 Tage, Team, Infotexte): ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
+      `Heute ist ${berlinToday()}. Es schreibt gerade: ${me.name} (alle Anweisungen an 'Daniel' gelten für diese Person). Berechtigt sind: ${owners(c).map((o) => o.name).join(", ")}.\nZuletzt vom Team erledigt (auch vom Partner, beachte das, um nichts doppelt zu machen): ${JSON.stringify(team)}\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nPortal-Überblick (Buchungen ca. 13 Monate zurück und 12 voraus, Monatszahlen, freie Zeiträume, Reinigungsplan 30 Tage, Team, Infotexte): ${JSON.stringify(snap)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
       {
         type: "object", additionalProperties: false,
         properties: {
@@ -248,7 +287,7 @@ async function handle(from: string, text: string) {
 
     if (plan.action === "confirm") {
       if (!pending || pending.type === "book_draft") return await sendText(from, pending ? "Mir fehlen für die Buchung noch Angaben, siehe oben." : "Es gibt gerade nichts zu bestätigen.");
-      await save({ pending: null }); return await sendText(from, await execute(pending));
+      await save({ pending: null }); return await sendText(from, await execute(pending, me));
     }
     if (plan.action === "cancel") { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
     if (plan.action === "info") return await sendText(from, plan.reply || "Wie kann ich helfen?");
@@ -278,6 +317,7 @@ async function handle(from: string, text: string) {
     const bid = Number(plan.booking_id || (plan.action === "time_answer" ? 0 : st?.context_booking));
     if (plan.action === "time_answer") {
       const ev = evs.find((e: any) => String(e.id) === plan.event_id);
+      if (!ev) { const { data: done } = await admin.from("events").select("status,answer_note,answered_at").eq("id", plan.event_id || 0).maybeSingle(); if (done?.status && done.status !== "open") return await sendText(from, `Die Anfrage ist schon erledigt (${done.status === "accepted" ? "bestätigt" : "abgelehnt"}, ${done.answer_note ?? ""}).`); }
       if (!ev) return await sendText(from, "Welche Anfrage meinst du? Ich finde gerade keine offene Zeit-Anfrage dazu.");
       const b = await smoobu("GET", `/api/reservations/${ev.booking_id}`);
       const p = { type: "time_answer", event_id: ev.id, booking_id: ev.booking_id, accept: plan.accept, time: plan.time || ev.requested_time, text: plan.text, guest: b?.["guest-name"] ?? "Gast", apt: ev.apartment, label: ev.time_type === "checkout" ? "Check-out" : "Check-in" };
@@ -296,6 +336,9 @@ async function handle(from: string, text: string) {
       p = { type: "send_guest", booking_id: bid, text: plan.text, guest: b["guest-name"] ?? "Gast", apt: short(b.apartment?.name) };
     }
     if (!String(p.text ?? "").trim()) return await sendText(from, "Was soll ich dem Gast schreiben?");
+    const lm = await lastMsg(bid);
+    p.seen_max_id = lm.maxId;
+    if (lm.last?.type === 2) p.warn = `Achtung: ${p.guest} hat schon eine Antwort bekommen (${String(lm.last.createdAt ?? "").slice(8, 10)}.${String(lm.last.createdAt ?? "").slice(5, 7)}. ${String(lm.last.createdAt ?? "").slice(11, 16)}): "${String(lm.last.message ?? "").slice(0, 200)}"`;
     await save({ pending: p, context_booking: bid });
     return await sendText(from, preview(p));
   } catch (e) {
@@ -315,6 +358,10 @@ Deno.serve(async (req) => {
   if (u.searchParams.get("token")) {
     if (u.searchParams.get("token") !== c.webhook_token) return new Response("forbidden", { status: 403 });
     if (u.searchParams.get("setup") === "1") return Response.json(await graph(`${c.wa_waba_id}/subscribed_apps`, {}));
+    if (u.searchParams.get("create_template") === "team_info") {
+      return Response.json(await graph(`${c.wa_waba_id}/message_templates`, { name: TEAM_TPL.name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: TEAM_TPL.text, example: { body_text: [TEAM_TPL.example] } }] }));
+    }
+    if (u.searchParams.get("template_status") === "team_info") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TEAM_TPL.name}`));
     if (u.searchParams.get("create_template") === "1") {
       return Response.json(await graph(`${c.wa_waba_id}/message_templates`, { name: TPL.name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: TPL.text, example: { body_text: [TPL.example] } }] }));
     }
@@ -324,11 +371,15 @@ Deno.serve(async (req) => {
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
     if (u.searchParams.get("notify") === "reply_reminder" && req.method === "POST") {
       const { booking_id, guest, apartment, hours, message } = await req.json();
-      const to = c.wa_owner_phone;
+      const out = [];
+      for (const o of owners(c)) {
+      const to = o.phone;
       const r = await graph(`${c.wa_phone_id}/messages`, { messaging_product: "whatsapp", to, type: "template", template: { name: TPL.name, language: { code: "de" },
-        components: [{ type: "body", parameters: ["Daniel", guest || "Ein Gast", short(apartment) || "-", String(hours || 2), String(message || "-").replace(/[\r\n\t]+/g, " ").slice(0, 300)].map((text) => ({ type: "text", text })) }] } });
+        components: [{ type: "body", parameters: [o.name || "du", guest || "Ein Gast", short(apartment) || "-", String(hours || 2), String(message || "-").replace(/[\r\n\t]+/g, " ").slice(0, 300)].map((text) => ({ type: "text", text })) }] } });
       if (r.status < 300) await admin.from("wa_bot_state").upsert({ phone: to, context_booking: Number(booking_id) || null, updated_at: new Date().toISOString() });
-      return Response.json(r);
+      out.push(r);
+      }
+      return Response.json(out);
     }
     return new Response("?", { status: 400 });
   }
@@ -342,9 +393,10 @@ Deno.serve(async (req) => {
     for (const m of msgs) {
       const { error: dup } = await admin.from("wa_bot_log").insert({ wamid: m.id, phone: m.from, direction: "in", body: m.text?.body ?? `[${m.type}]` });
       if (dup) continue;
-      if (m.from !== c.wa_owner_phone) continue; // nur der Inhaber darf Befehle geben
+      const me = owners(c).find((o) => o.phone === m.from);
+      if (!me) continue; // nur Inhaber dürfen Befehle geben
       if (m.type !== "text") { await sendText(m.from, "Ich verstehe bisher nur Textnachrichten."); continue; }
-      await handle(m.from, String(m.text?.body ?? ""));
+      await handle(me, String(m.text?.body ?? ""));
     }
   })();
   // @ts-ignore EdgeRuntime gibt es in Supabase Edge Functions
