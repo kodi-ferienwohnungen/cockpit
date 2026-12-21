@@ -14,6 +14,18 @@ const de = (d?: string) => String(d ?? "").slice(5, 10).split("-").reverse().joi
 const YES = /^\s*(ok(ay)?|ja|jo|jep|passt|senden|schick( es| so)?( ab)?|mach( das)?|go|👍|✅)\W*$/i;
 const NO = /^\s*(nein|nee|stop|stopp|abbrechen|lass( es)?|❌)\W*$/i;
 
+// Wohnungen (Smoobu-IDs) und Kanäle für eigene Buchungen / Sperren
+const APTS: Record<string, string> = { "3173892": "la forêt No 1 (Jürgenohl)", "3173942": "le soleil No 2 (Marktstraße)", "3173937": "la barrèt No 3 (Schilderstraße)" };
+const CH_DIRECT = 6118767, CH_BLOCKED = 6118757;
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+const berlinToday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+
+// Belegte Zeiträume in der Wohnung, die sich mit dem Wunschzeitraum überschneiden
+async function overlaps(apt: number, arr: string, dep: string) {
+  const r = await smoobu("GET", "/api/reservations", { apartmentId: String(apt), from: new Date(Date.parse(arr) - 60 * 864e5).toISOString().slice(0, 10), to: dep, excludeBlocked: "false", pageSize: "100" });
+  return (r?.bookings ?? []).filter((b: any) => b.arrival < dep && b.departure > arr && b.type !== "cancellation");
+}
+
 const TPL = {
   name: "antwort_erinnerung",
   text: "Hallo {{1}}, {{2}} ({{3}}) wartet seit über {{4}} Stunden auf eine Antwort: \"{{5}}\" Schreib mir hier einfach, was ich antworten soll, oder schreib Vorschlag. Dein KoDi Assistent",
@@ -91,13 +103,29 @@ async function execute(p: Record<string, any>) {
     await notify(["cleaning", "owner"], `${out ? "Check-out" : "Check-in"} ${p.accept ? "bestätigt" : "abgelehnt"}: ${ev.apartment}`, p.accept ? `Neue Zeit ${t} (vom Inhaber bestätigt).` : "Vom Inhaber abgelehnt.", "./#reinigung");
     return `Erledigt ✅ ${p.accept ? `${out ? "Check-out" : "Check-in"} ${t} ist eingetragen, ` : ""}Gast ist informiert und die Reinigung hat Bescheid.`;
   }
+  if (p.type === "book") {
+    const busy = await overlaps(Number(p.apartment_id), p.arrival, p.departure);
+    if (busy.length) return `Nicht eingetragen ❌ ${APTS[p.apartment_id]} ist inzwischen belegt (${busy.map((b: any) => `${b["guest-name"] ?? "Buchung"} ${de(b.arrival)}–${de(b.departure)}`).join(", ")}).`;
+    const block = p.kind === "block";
+    const body: Record<string, unknown> = {
+      arrivalDate: p.arrival, departureDate: p.departure, apartmentId: Number(p.apartment_id), channelId: block ? CH_BLOCKED : CH_DIRECT,
+      firstName: block ? "Gesperrt" : p.first_name || "", lastName: block ? "Eigennutzung" : p.last_name || "Gast", notice: String(p.notice ?? "").slice(0, 2000),
+    };
+    if (!block) { body.adults = p.adults || 1; if (p.children) body.children = p.children; body.language = "de"; }
+    const r = await smoobu("POST", "/api/reservations", {}, body);
+    return `Erledigt ✅ ${block ? "Gesperrt" : "Eingetragen"}: ${APTS[p.apartment_id]}, ${de(p.arrival)}–${de(p.departure)}${block ? "" : ` für ${[p.first_name, p.last_name].filter(Boolean).join(" ")}`}. Airbnb und Booking sind damit blockiert.${r?.id ? ` (Buchung ${r.id})` : ""}`;
+  }
   return "Nichts zu tun.";
 }
 
-const preview = (p: Record<string, any>) =>
-  `${p.type === "time_answer" ? (p.accept ? `Ich bestätige ${p.label} ${p.time} Uhr für ${p.guest} (${p.apt}) und schreibe:` : `Ich lehne ${p.label} für ${p.guest} (${p.apt}) ab und schreibe:`) : `Ich schicke an ${p.guest} (${p.apt}):`}\n\n${p.text}\n\nPasst das? Antworte mit *ok*, oder schreib, was ich ändern soll.`;
+const preview = (p: Record<string, any>) => p.type === "book"
+  ? `Ich trage ein:\n🏠 ${APTS[p.apartment_id]}\n📅 ${de(p.arrival)} bis ${de(p.departure)} (${Math.round((Date.parse(p.departure) - Date.parse(p.arrival)) / 864e5)} Nächte)\n` +
+    (p.kind === "block" ? "🔒 Sperre (Eigennutzung)" : `👤 ${[p.first_name, p.last_name].filter(Boolean).join(" ")}, ${p.adults || 1} Erwachsene${p.children ? `, ${p.children} Kinder` : ""}`) +
+    `${p.notice ? `\n📝 ${p.notice}` : ""}\n\nDamit ist der Zeitraum auch auf Airbnb und Booking blockiert. Passt das? Antworte mit *ok*.`
+  : `${p.type === "time_answer" ? (p.accept ? `Ich bestätige ${p.label} ${p.time} Uhr für ${p.guest} (${p.apt}) und schreibe:` : `Ich lehne ${p.label} für ${p.guest} (${p.apt}) ab und schreibe:`) : `Ich schicke an ${p.guest} (${p.apt}):`}\n\n${p.text}\n\nPasst das? Antworte mit *ok*, oder schreib, was ich ändern soll.`;
 
-type Plan = { action: "send_guest" | "suggest" | "time_answer" | "confirm" | "cancel" | "info"; booking_id: string; event_id: string; accept: boolean; time: string; text: string; hint: string; reply: string };
+type Plan = { action: "send_guest" | "suggest" | "time_answer" | "book" | "confirm" | "cancel" | "info"; booking_id: string; event_id: string; accept: boolean; time: string; text: string; hint: string; reply: string;
+  apartment_id: string; arrival: string; departure: string; kind: "booking" | "block"; first_name: string; last_name: string; adults: number; children: number };
 
 async function handle(from: string, text: string) {
   const c = await config();
@@ -106,7 +134,7 @@ async function handle(from: string, text: string) {
   const save = (o: Record<string, unknown>) => admin.from("wa_bot_state").upsert({ phone: from, updated_at: new Date().toISOString(), pending: st?.pending ?? null, context_booking: st?.context_booking ?? null, ...o });
   try {
     if (pending && YES.test(text)) { await save({ pending: null }); return await sendText(from, await execute(pending)); }
-    if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt."); }
+    if (pending && NO.test(text)) { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
 
     const [chats, evs, hist] = await Promise.all([
       openChats(),
@@ -118,18 +146,21 @@ async function handle(from: string, text: string) {
         "- send_guest: Daniel sagt, was einem Gast geantwortet werden soll. Formuliere den fertigen Text an den Gast (Sprache und Du/Sie wie der Gast, herzlich, locker, passendes Emoji, keine Signatur, nichts erfinden) in text.\n" +
         "- suggest: Daniel will einen Vorschlag der KI für einen Gast (z. B. 'Vorschlag', 'antworte du'). Optionaler Inhalt in hint.\n" +
         "- time_answer: Daniel bestätigt oder lehnt eine offene Check-in/Check-out-Anfrage ab. event_id, accept, time (HH:MM), und text = Nachricht an den Gast.\n" +
+        "- book: Daniel will den Kalender einer Wohnung blocken, also eine eigene Buchung eintragen (z. B. 'am 28.12. für 3 Nächte Familie Meier mit 2 Kindern in die Marktstraße') oder eine Sperre ohne Gast (kind block, z. B. Eigennutzung, Renovierung). apartment_id ist eine der Wohnungen " + JSON.stringify(APTS) + ". arrival und departure als YYYY-MM-DD; departure ist der Abreisetag. Nennt Daniel nur einen Tag, ist es 1 Nacht. Liegt ein Datum ohne Jahr in der Vergangenheit, nimm das nächste Jahr. Familie X ohne Vornamen: last_name X, first_name leer. adults/children als Zahlen (Familie ohne Angabe: adults 2). text: kurze Notiz zur Buchung (z. B. Hund, Bekannte), sonst leer. Fehlt die Wohnung oder der Zeitraum, nimm info und frag nach.\n" +
         "- confirm / cancel: Daniel bestätigt oder verwirft die vorgeschlagene Aktion.\n" +
         "- info: alles andere (Fragen zu offenen Nachrichten oder Anfragen, Unklarheiten). Antworte in reply kurz auf Deutsch.\n" +
         "booking_id muss aus den offenen Unterhaltungen oder dem Kontext stammen. Ist unklar, welcher Gast gemeint ist, nimm info und frag nach. Wenn eine vorgeschlagene Aktion offen ist und Daniel Änderungen wünscht, erzeuge dieselbe Aktion neu mit geändertem Text.",
-      `Offene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
+      `Heute ist ${berlinToday()}.\nOffene Gäste-Unterhaltungen: ${JSON.stringify(chats)}\nOffene Zeit-Anfragen: ${JSON.stringify(evs)}\nZuletzt erwähnte Buchung: ${st?.context_booking ?? "keine"}\nVorgeschlagene, noch nicht bestätigte Aktion: ${JSON.stringify(pending)}\nBisheriger Chat: ${JSON.stringify(hist)}\n\nNeue Nachricht von Daniel: ${text}`,
       {
         type: "object", additionalProperties: false,
         properties: {
-          action: { type: "string", enum: ["send_guest", "suggest", "time_answer", "confirm", "cancel", "info"] },
+          action: { type: "string", enum: ["send_guest", "suggest", "time_answer", "book", "confirm", "cancel", "info"] },
+          apartment_id: { type: "string" }, arrival: { type: "string" }, departure: { type: "string" }, kind: { type: "string", enum: ["booking", "block"] },
+          first_name: { type: "string" }, last_name: { type: "string" }, adults: { type: "integer" }, children: { type: "integer" },
           booking_id: { type: "string" }, event_id: { type: "string" }, accept: { type: "boolean" }, time: { type: "string" },
           text: { type: "string" }, hint: { type: "string" }, reply: { type: "string" },
         },
-        required: ["action", "booking_id", "event_id", "accept", "time", "text", "hint", "reply"],
+        required: ["action", "booking_id", "event_id", "accept", "time", "text", "hint", "reply", "apartment_id", "arrival", "departure", "kind", "first_name", "last_name", "adults", "children"],
       }, "medium");
     if (!plan) return await sendText(from, "Die KI ist gerade nicht erreichbar. Bitte im Cockpit antworten: https://kodi-ferienwohnungen.github.io/cockpit/");
 
@@ -137,9 +168,22 @@ async function handle(from: string, text: string) {
       if (!pending) return await sendText(from, "Es gibt gerade nichts zu bestätigen.");
       await save({ pending: null }); return await sendText(from, await execute(pending));
     }
-    if (plan.action === "cancel") { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt."); }
+    if (plan.action === "cancel") { await save({ pending: null }); return await sendText(from, "Okay, abgebrochen. Es wurde nichts verschickt oder eingetragen."); }
     if (plan.action === "info") return await sendText(from, plan.reply || "Wie kann ich helfen?");
 
+    if (plan.action === "book") {
+      if (!APTS[plan.apartment_id]) return await sendText(from, "Für welche Wohnung? Jürgenohl, Marktstraße oder Schilderstraße?");
+      if (!isDate(plan.arrival) || !isDate(plan.departure) || plan.departure <= plan.arrival) return await sendText(from, "Von wann bis wann genau?");
+      if (plan.arrival < berlinToday()) return await sendText(from, "Das Datum liegt in der Vergangenheit. Welcher Zeitraum ist gemeint?");
+      const apt = Number(plan.apartment_id);
+      const busy = await overlaps(apt, plan.arrival, plan.departure);
+      if (busy.length) return await sendText(from, `${APTS[plan.apartment_id]} ist in dem Zeitraum schon belegt: ${busy.map((b: any) => `${b["guest-name"] ?? "Buchung"} ${de(b.arrival)}–${de(b.departure)}`).join(", ")}. Soll ich einen anderen Zeitraum oder eine andere Wohnung nehmen?`);
+      const block = plan.kind === "block";
+      if (!block && !plan.last_name.trim()) return await sendText(from, "Auf welchen Namen soll ich eintragen?");
+      const p = { type: "book", apartment_id: plan.apartment_id, arrival: plan.arrival, departure: plan.departure, kind: plan.kind,
+        first_name: plan.first_name.trim(), last_name: plan.last_name.trim(), adults: Math.max(1, Math.min(10, plan.adults || 2)), children: Math.max(0, Math.min(10, plan.children || 0)), notice: plan.text.trim().slice(0, 300) };
+      await save({ pending: p }); return await sendText(from, preview(p));
+    }
     const bid = Number(plan.booking_id || (plan.action === "time_answer" ? 0 : st?.context_booking));
     if (plan.action === "time_answer") {
       const ev = evs.find((e: any) => String(e.id) === plan.event_id);
@@ -183,6 +227,8 @@ Deno.serve(async (req) => {
     if (u.searchParams.get("create_template") === "1") {
       return Response.json(await graph(`${c.wa_waba_id}/message_templates`, { name: TPL.name, language: "de", category: "UTILITY", components: [{ type: "BODY", text: TPL.text, example: { body_text: [TPL.example] } }] }));
     }
+    // Nur lesen: Belegung prüfen (?check=1&apt=&arr=&dep=)
+    if (u.searchParams.get("check") === "1") return Response.json(await overlaps(Number(u.searchParams.get("apt")), u.searchParams.get("arr")!, u.searchParams.get("dep")!).then((l) => l.map((b: any) => ({ id: b.id, guest: b["guest-name"], arrival: b.arrival, departure: b.departure, type: b.type }))));
     if (u.searchParams.get("template_status") === "1") return Response.json(await graph(`${c.wa_waba_id}/message_templates?name=${TPL.name}`));
     if (u.searchParams.get("notify") === "reply_reminder" && req.method === "POST") {
       const { booking_id, guest, apartment, hours, message } = await req.json();
