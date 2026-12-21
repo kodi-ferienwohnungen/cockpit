@@ -438,28 +438,34 @@ function renderPlanCal() {
   if (!planMonth) planMonth = new Date(D0.getFullYear(), D0.getMonth(), 1);
   const y = planMonth.getFullYear(), m = planMonth.getMonth(), first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nDays = new Date(y, m + 1, 0).getDate();
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const byDay = {}; p.forEach((c) => (byDay[c.date] = byDay[c.date] || []).push(c));
   const who = (id) => team.find((t) => t.id === id)?.name;
-  let cells = "";
-  for (let i = 0; i < lead; i++) cells += '<div class="pc-day out"></div>';
-  for (let d = 1; d <= nDays; d++) {
-    const dt = new Date(y, m, d), k = iso(dt), list = byDay[k] || [], past = dt < D0;
-    cells += `<div class="pc-day${k === iso(D0) ? " today" : ""}${past ? " past" : ""}"><span class="pc-n">${d}</span>${list.map((c) => {
-      const t = `${hm(c.cleanStart || c.checkout)}–${c.sameDay ? hm(c.nextCheckin) + " Uhr" : "offen"}`;
-      return `<button type="button" class="pc-chip ${aptKey(c.apartment)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}"><b>${esc(flatLabel(c.apartment))}${c.hint || c.nextHint ? " ⚠️" : ""}</b><small>${esc(t)}${c.nextGuests ? " · " + esc(c.nextGuests) + " P." : ""}</small>${who(c.cleanerId) ? `<small>${esc(who(c.cleanerId))}</small>` : ""}</button>`;
-    }).join("")}</div>`;
-  }
+  // Wie die Belegung: eine Zeile pro Wohnung, Tage als Spalten, am Reinigungstag die Putzkraft mit Uhrzeit
+  const num = (fl) => Number((String(fl.name).match(/(\d+)\s*$/) || [])[1] || 99);
+  const flats = (data.apartments ?? []).slice().sort((a, b) => num(a) - num(b));
+  const days = [...Array(nDays)].map((_, i) => new Date(y, m, i + 1));
+  const B = (data.bookings ?? []).filter((b) => b.type !== "cancellation" && !b["is-blocked-booking"]);
+  const pal = ["c1", "c2", "c3", "c4", "c5", "c6"], col = (id) => id ? pal[team.findIndex((t) => t.id === id) % pal.length] || "c1" : "none";
+  let h = `<colgroup><col class="cn">${days.map(() => "<col>").join("")}</colgroup><tr><th class="name">Wohnung</th>${days.map((d) => `<th class="${iso(d) === iso(D0) ? "today" : ""}${d.getDay() === 0 || d.getDay() === 6 ? " we" : ""}">${esc(fmt(d, { weekday: "short" }))}<br>${d.getDate()}.</th>`).join("")}</tr>`;
+  h += flats.map((fl) => `<tr><td class="name">${esc(short(fl.name))}</td>${days.map((d) => {
+    const k = iso(d), occ = B.some((b) => b.apartment?.id === fl.id && b.arrival <= k && b.departure > k);
+    const cs = p.filter((c) => Number(c.apartmentId ?? -1) === Number(fl.id) || (c.apartmentId == null && short(c.apartment) === short(fl.name))).filter((c) => c.date === k);
+    return `<td class="${occ ? "occ" : ""}${d < D0 ? " past" : ""}">${cs.map((c) => `<button type="button" class="cb ${col(c.cleanerId)}${c.sameDay ? " same" : ""}" data-id="${esc(c.id)}" title="${esc(short(c.apartment))}">${esc(who(c.cleanerId) || "offen")}${c.hint || c.nextHint ? " ⚠️" : ""}<small>ab ${esc(hm(c.cleanStart || c.checkout))}</small></button>`).join("")}</td>`;
+  }).join("")}</tr>`).join("");
   const inMonth = p.filter((c) => c.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)), n = inMonth.length;
   const person = /^\d+$/.test(f) && f !== "0" ? who(Number(f)) : null;
   const pm = person ? team.find((t) => t.id === Number(f)) : null;
   const ph = String(pm?.phone || "").replace(/[^\d+]/g, "").replace(/^00/, "+").replace(/^0/, "+49").replace(/^\+/, "");
   const shareText = person ? `Hallo ${person}, hier ist dein Reinigungsplan für ${fmt(first, { month: "long", year: "numeric" })}:\n\n` + inMonth.map((c) => `${fmt(parse(c.date), { weekday: "short", day: "2-digit", month: "2-digit" })}  ${short(c.apartment)} ab ${c.cleanStart || c.checkout} Uhr${c.sameDay ? ` (neue Gäste ab ${c.nextCheckin})` : ""}${c.nextGuests ? `, ${c.nextGuests} Pers.` : ""}${c.hint || c.nextHint ? `\n   ⚠️ ${c.hint || c.nextHint}` : ""}`).join("\n") + (inMonth.length ? "" : "Keine Reinigungen.") : "";
   const mlist = person ? `<div class="plan-head" style="margin:16px 0 4px"><h3 style="margin:0">Plan von ${esc(person)} im ${esc(fmt(first, { month: "long" }))}</h3><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(shareText)}">Per WhatsApp schicken</a><button type="button" class="btn" id="plan-copy">Text kopieren</button><button type="button" class="btn" data-all>Alle Reinigungen</button></div>` + (inMonth.map((c) => `<div class="row"><div class="t">${esc(fmt(parse(c.date), { weekday: "short", day: "numeric", month: "numeric" }))} · ${esc(short(c.apartment))}<small>ab ${esc(c.cleanStart || c.checkout)}${c.sameDay ? ` · neue Gäste ab ${esc(c.nextCheckin)}` : ""}${c.nextGuests ? ` · ${esc(c.nextGuests)} Pers.` : ""}</small>${c.hint || c.nextHint ? `<span class="hint">⚠️ ${esc(c.hint || c.nextHint)}</span>` : ""}</div></div>`).join("") || '<p class="empty">Keine Reinigungen in diesem Monat.</p>') : "";
+  const oldBox = $("plan-cal").querySelector(".pcal"), keepX = oldBox && oldBox.dataset.m === `${y}-${m}` ? oldBox.scrollLeft : null;
   $("plan-cal").innerHTML = `${person ? `<div class="pc-back"><button type="button" class="btn" data-all>← Zurück zu allen Reinigungen</button></div>` : ""}<div class="pc-head"><button type="button" class="btn" data-pm="-1" aria-label="Vorheriger Monat">‹</button><b>${person ? esc(person) + ": " : ""}${esc(fmt(first, { month: "long", year: "numeric" }))}</b><span class="sub">${n} ${n === 1 ? "Reinigung" : "Reinigungen"}</span><button type="button" class="btn" data-pm="1" aria-label="Nächster Monat">›</button></div>
-    <div class="pc-legend"><span><i class="a1"></i>${esc(flatLabel("la forêt"))}</span><span><i class="a2"></i>${esc(flatLabel("le soleil"))}</span><span><i class="a3"></i>${esc(flatLabel("la barrèt"))}</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
-    <div class="pc-grid">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((w) => `<div class="pc-wd">${w}</div>`).join("")}${cells}</div>
+    <div class="pc-legend"><span><i class="occ"></i>Gäste in der Wohnung</span><span><i class="none"></i>Noch niemand eingeteilt</span><span><i class="same"></i>Neue Gäste am selben Tag</span></div>
+    <div class="cal pcal" data-m="${y}-${m}"><table>${h}</table></div>
     ${mlist}
-    <p class="sub">Zeit: ab Abreise (oder eingetragener Uhrzeit) bis zur Anreise der neuen Gäste, „offen“ heißt keine Anreise am selben Tag. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste.</p>`;
+    <p class="sub">Am Reinigungstag steht, wer putzt und ab wann. ⚠️ = besonderer Hinweis. Antippen öffnet die Reinigung in der Liste, dort teilt man Putzkraft und Uhrzeit ein.</p>`;
+  // zum heutigen Tag scrollen (bzw. Position behalten)
+  const box = $("plan-cal").querySelector(".pcal"), cw = box.querySelector("tr").cells[1]?.offsetWidth || 70;
+  box.scrollLeft = keepX ?? (y === D0.getFullYear() && m === D0.getMonth() ? Math.max(0, (D0.getDate() - 3) * cw) : 0);
 }
 document.querySelector(".plan-mode").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mode]"); if (!b) return;
@@ -471,7 +477,7 @@ $("plan-cal").addEventListener("click", (e) => {
   if (pm) { planMonth = new Date(planMonth.getFullYear(), planMonth.getMonth() + Number(pm.dataset.pm), 1); return renderPlanCal(); }
   if (e.target.closest("[data-all]")) { $("plan-filter").value = ""; renderPlan(); $("plan-cal").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
   if (e.target.id === "plan-copy") { const a = e.target.previousElementSibling; const t = decodeURIComponent(a.href.split("text=")[1] || ""); navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "Kopiert ✓"; }).catch(() => {}); return; }
-  const ch = e.target.closest(".pc-chip"); if (!ch) return;
+  const ch = e.target.closest(".cb"); if (!ch) return;
   planMode = "list"; renderPlanCal();
   const row = $("clean-" + ch.dataset.id); if (!row) return;
   row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2000);
