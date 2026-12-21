@@ -1,10 +1,10 @@
-// Erinnert den Inhaber per Push, wenn eine Gastnachricht seit 2 Stunden unbeantwortet ist.
+// Erinnert den Inhaber per Push, wenn eine Gastnachricht seit 3 Stunden unbeantwortet ist.
 // Außerdem: Uhrzeit-Anfragen, die die Reinigung seit 3 Stunden nicht bestätigt hat, an die Inhaber melden.
 // Läuft alle 10 Minuten per pg_cron. Geschützt mit ?token=<app_config.webhook_token>.
 import { smoobu } from "./smoobu.ts";
 import { admin, config, notify } from "./lib.ts";
 
-const HOURS = 2;
+const HOURS = 3;
 const ESC_HOURS = 3; // Uhrzeit-Anfrage unbestätigt -> Inhaber informieren
 
 Deno.serve(async (req) => {
