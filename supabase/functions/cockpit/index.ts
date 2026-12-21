@@ -125,15 +125,16 @@ Deno.serve(async (req) => {
       const label = ev.time_type === "checkout" ? "Check-out" : "Check-in";
       // Gast automatisch informieren (lockerer Ton, ohne Vornamen)
       const tt = t.padStart(5, "0"), out = ev.time_type === "checkout";
-      const d = String(out ? ev.departure : ev.arrival ?? "").split("-").reverse().join(".");
+      const d = String((out ? ev.departure : ev.arrival) ?? "").slice(5).split("-").reverse().join(".") + ".";
       const guestText = accept
         ? (out ? `Gute Nachricht 😊 Du kannst am ${d} gern bis ${tt} Uhr bleiben. Wir wünschen dir noch eine schöne Zeit!` : `Gute Nachricht 😊 Du kannst am ${d} schon ab ${tt} Uhr einchecken. Wir freuen uns auf dich!`)
         : (out ? `Leider klappt ein späterer Check-out diesmal nicht, weil die Wohnung direkt danach gereinigt wird 🙏 Check-out ist wie gewohnt bis 10:00 Uhr. Danke für dein Verständnis!` : `Leider klappt ein früherer Check-in diesmal nicht, weil die Wohnung vorher noch gereinigt wird 🙏 Check-in ist wie gewohnt ab 16:00 Uhr möglich. Wir freuen uns auf dich!`);
       let sent = false;
-      try { await smoobu("POST", `/api/reservations/${ev.booking_id}/messages/send-message-to-guest`, undefined, { messageBody: guestText }); sent = true; }
-      catch (e) { console.error("guest reply failed", (e as Error).message); }
+      // nach 10 Minuten senden (Warteschlange, verschickt von outbox-send)
+      const { error: qe } = await admin.from("outbox").insert({ booking_id: ev.booking_id, body: guestText, source: `time_answer:${ev.id}`, send_at: new Date(Date.now() + 10 * 60e3).toISOString() });
+      if (!qe) { sent = true; await admin.from("events").update({ guest_informed_at: new Date().toISOString() }).eq("id", id); } else console.error("queue failed", qe.message);
       await notify(["owner"], `${label} ${accept ? "bestätigt" : "abgelehnt"}: ${ev.apartment}`,
-        (accept ? `Neue Zeit ${t} ist in Smoobu eingetragen.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}.`) + (sent ? " Der Gast wurde automatisch informiert." : " Bitte dem Gast antworten (automatische Antwort hat nicht geklappt)."), "./#posteingang");
+        (accept ? `Neue Zeit ${t} ist in Smoobu eingetragen.` : `Putzfirma: passt nicht${note ? " (" + note + ")" : ""}.`) + (sent ? " Der Gast bekommt in 10 Minuten automatisch eine Antwort." : " Bitte dem Gast antworten (automatische Antwort hat nicht geklappt)."), "./#posteingang");
       return json({ ok: true, guestInformed: sent });
     }
     // Team der Putzfirma: Reinigungskräfte verwalten und zuteilen (Putzfirma und Inhaber)

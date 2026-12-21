@@ -42,9 +42,11 @@ async function autoReply(replies: Record<string, any>[], id: number, b: Record<s
   let text2 = fill(body, b);
   if (earlier) text2 = text2.replace(/\n+\s*(Meld|Melde) dich gern[^\n]*\s*$/i, "").trim();
   try {
-    await smoobu("POST", `/api/reservations/${bookingId}/messages/send-message-to-guest`, undefined, { messageBody: text2 });
+    // Nicht sofort senden, sondern nach 10 Minuten (Warteschlange, verschickt von outbox-send)
+    const { error: qe } = await admin.from("outbox").insert({ booking_id: bookingId, body: text2, source: `auto_reply:${id}`, send_at: new Date(Date.now() + 10 * 60e3).toISOString() });
+    if (qe) throw new Error(qe.message);
     await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500) });
-    await notify(["owner"], `Automatisch beantwortet: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)})`, "./#vorlagen");
+    await notify(["owner"], `Automatische Antwort in 10 Min.: ${rep.name}`, `${b["guest-name"] ?? "Gast"} (${short(b.apartment?.name)})`, "./#vorlagen");
   } catch (e) {
     await admin.from("auto_reply_log").insert({ reply_id: id, booking_id: bookingId, message_id: msgId, guest_message: text.slice(0, 500), ok: false, error: String((e as Error).message).slice(0, 300) });
   }
