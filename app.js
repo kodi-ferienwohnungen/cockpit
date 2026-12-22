@@ -833,44 +833,92 @@ async function openConv(id, name, apt) {
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", Number(x.dataset.id) === id));
   document.querySelector(".inbox").classList.add("open"); scrollTo(0, 0);
   // Daniel 22.12.2026: im Chat sofort sehen, welche Wohnung und welcher Zeitraum; Name öffnet die Buchungsdetails
+  // Daniel 23.12.2026: Aufbau wie der Chat bei Airbnb (Kopf mittig, Gruppen mit Uhrzeit, Eingabe unten)
   const bk = (data.bookings ?? []).find((x) => x.id === id);
   const aptName = short(bk?.apartment?.name || apt), str = street(bk?.apartment?.name || apt);
+  const where = esc(aptName) + (str && str !== aptName ? ` · ${esc(str)}` : "");
   let stay = "";
   if (bk) {
     const a = diff(bk.arrival), d = diff(bk.departure), n = nights(bk), g = (bk.adults || 0) + (bk.children || 0);
     const st = d < 0 ? "abgereist" : a > 0 ? (a === 1 ? "reist morgen an" : `reist in ${a} Tagen an`) : a === 0 ? "reist heute an" : d === 0 ? "reist heute ab" : "ist gerade da";
-    stay = `<div class="stay"><span>${esc(fmtS(bk.arrival))} – ${esc(fmtS(bk.departure))}</span><span>${n} ${n === 1 ? "Nacht" : "Nächte"}</span>${g ? `<span>${g} ${g === 1 ? "Gast" : "Gäste"}</span>` : ""}<span class="st${d < 0 ? " past" : a <= 0 ? " now" : ""}">${esc(st)}</span></div>`;
+    stay = `<span class="ln">${n} ${n === 1 ? "Nacht" : "Nächte"}${g ? ` · ${g} ${g === 1 ? "Gast" : "Gäste"}` : ""} · <span class="st${d < 0 || a > 0 ? "" : " now"}">${esc(st)}</span></span>`;
   }
-  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button>${bk ? `<button type="button" class="who" id="conv-who" title="Buchungsdetails öffnen"><span class="h3">${esc(name)} <span aria-hidden="true">›</span></span></button>` : `<h3>${esc(name)}</h3>`}<small class="apt">${esc(aptName)}${str && str !== aptName ? ` · ${esc(str)}` : ""}</small>${stay}</header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
-  <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn" id="suggest">KI-Vorschlag</button><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
+  const who = `<span class="av" aria-hidden="true">${esc(initials(name))}</span><span class="nm">${bk ? `<span class="chb ${chan(bk)}">${{ air: "Airbnb", bkg: "Booking", dir: "Direkt", blk: "Sperre" }[chan(bk)]}</span>` : ""}${esc(name)}</span><span class="ln">${bk ? esc(fmtStay(bk.arrival, bk.departure)) + " • " : ""}${where}</span>${stay}`;
+  $("conv").innerHTML = `<header><button type="button" class="back" id="back" aria-label="Alle Unterhaltungen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></button>
+  ${bk ? `<button type="button" class="who" data-details title="Buchungsdetails öffnen">${who}</button><button type="button" class="det" data-details>Details</button>` : `<div class="who">${who}</div>`}</header>
+  <div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
+  <div class="ai"><p class="msg" id="send-msg" role="status"></p><button type="button" class="ki" id="suggest" aria-label="KI-Vorschlag einfügen" title="KI-Vorschlag einfügen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5l1.8 5.2L17 12l-5.2 1.8L10 19l-1.8-5.2L3 12l5.2-1.8zM18.5 3v4M16.5 5h4"/></svg>KI</button><textarea id="reply" rows="1" aria-label="Antwort schreiben" placeholder="Schreibe eine Nachricht …"></textarea><button type="button" class="go" id="send" aria-label="Senden" title="Senden" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>`;
+  convName = String(name || "");
   try {
-    const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
-    const list = (m.messages ?? []).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    $("msgs").innerHTML = list.map((x) => `<div class="m ${x.type === 2 ? "me" : ""}">${esc(x.message)}<small>${esc(x.type === 2 ? "Du" : "Gast")} · ${esc(String(x.createdAt || "").slice(0, 16))}</small></div>`).join("") || '<p class="empty">Noch keine Nachrichten.</p>';
-    $("msgs").scrollTop = 1e9;
-    if (matchMedia("(max-width:860px)").matches) $("reply").scrollIntoView({ block: "end" });
-  } catch (err) { $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+    const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + id);
+    if (cur !== id) return; // inzwischen anderer Chat geöffnet
+    convList = (m.messages ?? []).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    drawMsgs();
+  } catch (err) { if (cur === id) $("msgs").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+}
+let convList = [], convName = "";
+const initials = (n) => { const w = String(n || "").trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] || "?") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
+const fmtStay = (a, d) => { const x = parse(a), y = parse(d), o = { day: "numeric", month: "short" }; return x.getMonth() === y.getMonth() && x.getFullYear() === y.getFullYear() ? `${x.getDate()}.–${fmt(y, o)}` : `${fmt(x, o)} – ${fmt(y, o)}`; };
+// Nachrichten nach Tag und Absender bündeln: Uhrzeit nur einmal je Gruppe, Kürzel des Gastes an der letzten Blase
+function drawMsgs() {
+  const mins = (s) => Number(s.slice(11, 13)) * 60 + Number(s.slice(14, 16));
+  const groups = [];
+  convList.forEach((x) => {
+    const at = String(x.createdAt || ""), me = x.type === 2, g = groups[groups.length - 1];
+    if (g && g.me === me && g.day === at.slice(0, 10) && mins(at) - g.last <= 10) { g.items.push(x); g.last = mins(at); }
+    else groups.push({ me, day: at.slice(0, 10), time: at.slice(11, 16), last: mins(at), items: [x] });
+  });
+  let prev = "";
+  $("msgs").innerHTML = groups.map((g) => {
+    const n = g.day ? diff(g.day) : 0;
+    const sep = g.day && g.day !== prev ? `<div class="day">${n === 0 ? "Heute" : n === -1 ? "Gestern" : esc(fmt(parse(g.day), { weekday: "long", day: "numeric", month: "long" }))}</div>` : "";
+    prev = g.day;
+    return `${sep}<div class="mg${g.me ? " me" : ""}"><div class="by">${g.me ? '<span class="vh">Du </span>' : `<b>${esc(convName.trim().split(/\s+/)[0] || "Gast")}</b> `}${esc(g.time)}</div>${g.items.map((x) => `<div class="m">${esc(String(x.message ?? "").trim().replace(/\n\s*\n\s*\n+/g, "\n\n"))}</div>`).join("")}${g.me ? "" : `<span class="av" aria-hidden="true">${esc(initials(convName))}</span>`}</div>`;
+  }).join("") || '<p class="empty">Noch keine Nachrichten.</p>';
+  $("msgs").scrollTop = 1e9;
+}
+// Eingabefeld wächst mit dem Text, der Pfeil wird erst mit Text aktiv
+function fitReply() {
+  const r = $("reply"); r.style.height = "auto"; r.style.height = r.scrollHeight + "px";
+  $("send").disabled = !r.value.trim();
+}
+$("conv").addEventListener("input", (e) => { if (e.target.id === "reply") fitReply(); });
+// Handy: Chat füllt den sichtbaren Bereich, auch wenn die Tastatur offen ist (iPhone verkleinert die Seite dabei nicht)
+if (window.visualViewport) {
+  const vv = window.visualViewport, fit = () => {
+    const st = document.documentElement.style, box = $("msgs"), end = box && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    st.setProperty("--vvh", vv.height + "px"); st.setProperty("--vvt", vv.offsetTop + "px");
+    document.body.classList.toggle("kb", innerHeight - vv.height > 120);
+    if (end) box.scrollTop = 1e9;
+  };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
 }
 $("conv").addEventListener("click", async (e) => {
-  if (e.target.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
-  if (e.target.closest("#conv-who")) { showBooking(cur); return; }
-  if (e.target.id === "suggest") {
-    e.target.disabled = true; $("send-msg").textContent = "KI schreibt einen Vorschlag …";
+  const btn = e.target.closest("button"); if (!btn) return;
+  if (btn.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
+  if (btn.hasAttribute("data-details")) { showBooking(cur); return; }
+  const id = cur, here = () => cur === id && btn.isConnected;
+  if (btn.id === "suggest") {
+    btn.disabled = true; $("send-msg").textContent = "KI schreibt einen Vorschlag …";
     try {
-      const r = await api("?action=suggest", { method: "POST", body: JSON.stringify({ booking: cur }) });
-      $("reply").value = r.reply || ""; $("send-msg").textContent = "Vorschlag eingefügt. Bitte prüfen und dann senden.";
-    } catch (err) { $("send-msg").textContent = err.message; }
-    e.target.disabled = false; return;
+      const r = await api("?action=suggest", { method: "POST", body: JSON.stringify({ booking: id }) });
+      if (!here()) return;
+      $("reply").value = r.reply || ""; fitReply(); $("send-msg").textContent = "Vorschlag eingefügt. Bitte prüfen und dann senden.";
+    } catch (err) { if (here()) $("send-msg").textContent = err.message; }
+    btn.disabled = false; return;
   }
-  if (e.target.id !== "send") return;
+  if (btn.id !== "send") return;
   const text = $("reply").value.trim(); if (!text) return;
-  e.target.disabled = true; $("send-msg").textContent = "Sende …";
+  btn.disabled = true; $("reply").readOnly = true; $("send-msg").textContent = "Sende …";
   try {
-    await api("?action=send", { method: "POST", body: JSON.stringify({ booking: cur, text }) });
-    $("msgs").insertAdjacentHTML("beforeend", `<div class="m me">${esc(text)}<small>gerade gesendet</small></div>`);
-    $("reply").value = ""; $("send-msg").textContent = "Gesendet.";
-  } catch (err) { $("send-msg").textContent = "Nicht gesendet: " + err.message; }
-  e.target.disabled = false;
+    await api("?action=send", { method: "POST", body: JSON.stringify({ booking: id, text }) });
+    if (!here()) return;
+    const d = new Date(), p = (n) => String(n).padStart(2, "0");
+    convList.push({ type: 2, message: text, createdAt: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` });
+    drawMsgs(); $("msgs").insertAdjacentHTML("beforeend", '<div class="sent">Gesendet</div>'); $("msgs").scrollTop = 1e9;
+    $("reply").value = ""; $("send-msg").textContent = "";
+  } catch (err) { if (here()) $("send-msg").textContent = "Nicht gesendet: " + err.message; }
+  if (here()) { $("reply").readOnly = false; fitReply(); }
 });
 
 // ---------- Anfragen und Meldungen ----------
