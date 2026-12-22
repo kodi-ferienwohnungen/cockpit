@@ -719,7 +719,7 @@ function renderAr() {
   $("ar-hist").innerHTML = H.length ? `<h3 style="margin:16px 0 4px">Zuletzt automatisch beantwortet</h3>` + H.map((h) => `<div class="row"><div class="t">${esc(name(h.reply_id))}<small>${esc(dt(h.sent_at))} · ${esc(h.guest ?? "Buchung " + h.booking_id)} · „${esc(String(h.guest_message ?? "").slice(0, 80))}“</small></div>${h.ok ? '<span class="tag on">Gesendet</span>' : `<span class="tag same" title="${esc(h.error ?? "")}">Fehler</span>`}</div>`).join("") : "";
 }
 $("ars").addEventListener("click", (e) => { const b = e.target.closest("[data-ar]"); if (b) showAr(tplData.replies.find((r) => r.id === Number(b.dataset.ar))); });
-$("ar-new").addEventListener("click", () => showAr({ id: null, name: "", description: "Der Gast fragt nach …", bodies: { default: "Hallo {Vorname},\n\n" }, active: false }));
+$("ar-new").addEventListener("click", () => showAr({ id: null, name: "", description: "Der Gast fragt nach …", bodies: { default: "Hey! 😊\n\n" }, active: false }));
 function showAr(r) {
   if (!r) return;
   const flats = [...(data?.apartments ?? [])].sort((a, b) => (Number(String(a.name).match(/(\d+)\s*$/)?.[1]) || 9) - (Number(String(b.name).match(/(\d+)\s*$/)?.[1]) || 9));
@@ -730,6 +730,9 @@ function showAr(r) {
       <label>Antwort für alle Wohnungen<textarea id="a-def" rows="7">${esc(r.bodies?.default ?? "")}</textarea></label>
       <details${flats.some((f) => r.bodies?.[f.id]) ? " open" : ""}><summary class="sub" style="cursor:pointer">Eigene Antwort je Wohnung (z. B. anderes WLAN-Passwort)</summary>
         ${flats.map((f) => `<label>${esc(short(f.name))} (leer = Antwort für alle)<textarea data-apt="${f.id}" rows="6">${esc(r.bodies?.[f.id] ?? "")}</textarea></label>`).join("")}</details>
+      <details${["air", "bkg", "dir"].some((c) => r.bodies?.[c]) ? " open" : ""}><summary class="sub" style="cursor:pointer">Eigene Antwort je Buchungsportal (z. B. Wäsche bei Airbnb inklusive)</summary>
+        ${[["air", "Airbnb"], ["bkg", "Booking.com"], ["dir", "Direktbuchung"]].map(([c, n]) => `<label>${n} (leer = Antwort für alle)<textarea data-ch="${c}" rows="6">${esc(r.bodies?.[c] ?? "")}</textarea></label>`).join("")}
+        <p class="sub">Reihenfolge: Antwort der Wohnung, sonst des Portals, sonst für alle. Ist nichts passendes eingetragen, bekommst du einen Hinweis zum selbst Antworten.</p></details>
       <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}</div>
       <label class="chkl act"><input type="checkbox" id="a-active"${r.active ? " checked" : ""}> Aktiv: automatisch antworten</label>
       <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
@@ -746,7 +749,7 @@ function showAr(r) {
   $("ar-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const b = e.submitter; b.disabled = true; $("a-msg").textContent = "Speichere …";
-    const bodies = { default: $("a-def").value }; document.querySelectorAll("[data-apt]").forEach((t) => { bodies[t.dataset.apt] = t.value; });
+    const bodies = { default: $("a-def").value }; document.querySelectorAll("[data-apt]").forEach((t) => { bodies[t.dataset.apt] = t.value; }); document.querySelectorAll("[data-ch]").forEach((t) => { bodies[t.dataset.ch] = t.value; });
     try { await api("?action=ar_save", { method: "POST", body: JSON.stringify({ id: r.id, name: $("a-name").value, description: $("a-desc").value, bodies, active: $("a-active").checked }) }); $("dlg").close(); await loadTpl(); }
     catch (err) { $("a-msg").textContent = err.message; b.disabled = false; }
   });
