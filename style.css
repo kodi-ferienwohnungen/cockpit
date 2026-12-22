@@ -343,3 +343,4 @@ body:not(.is-cleaning) .cal-clean{display:none}
 @media (max-width:700px){.trow{flex-wrap:wrap;gap:8px 10px}.trow .t{flex:1 1 100%}.trow .btn{flex:1 1 0}}
 /* Einzelne Reinigungskraft (Rolle cleaner): nur der eigene Kalender */
 .is-cleaner #codes-card-r,.is-cleaner #events-card,.is-cleaner #team-card,.is-cleaner .plan-mode,.is-cleaner #plan-filter,.is-cleaner .pc-legend i.none,.is-cleaner .pc-legend span:has(i.none),.is-cleaner .pc-legend span:has(i.occ){display:none!important}
+.ev .ev-chat{justify-self:start;padding:6px 12px;font-size:.9em}

@@ -881,11 +881,15 @@ async function loadEvents() {
         if (x.status === "open") body += `<div class="act" data-id="${esc(x.id)}"><label>${esc(what)} um <input type="time" value="${esc((x.requested_time || "").padStart(5, "0"))}"></label><button class="btn pri" type="button" data-ok="1">Passt</button><input type="text" placeholder="Notiz (optional), z. B. erst ab 13 Uhr"><button class="btn" type="button" data-ok="0">Passt nicht</button><small class="sub" style="flex-basis:100%">Der Gast bekommt 10 Minuten danach automatisch eine Antwort.</small></div>`;
         else body += `<div><span class="tag ${x.status === "accepted" ? "ok" : "no"}">${x.status === "accepted" ? `Bestätigt: ${esc(what)} ${esc(x.requested_time)} Uhr, in Smoobu eingetragen` : "Abgelehnt"}</span>${x.answer_note ? ` <small>${esc(x.answer_note)}</small>` : ""}</div>`;
       }
-      return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(short(x.apartment))}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}</div>`;
+      // Daniel 22.12.2026: Inhaber kommt per Klick in den Chat, in dem der Gast gefragt hat
+      const chat = role === "owner" && x.booking_id ? `<button type="button" class="btn ev-chat" data-chat="${esc(x.booking_id)}">Chat ansehen</button>` : "";
+      return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(short(x.apartment))}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}${chat}</div>`;
     }).join("") || '<p class="empty">Keine neuen Meldungen in den letzten drei Wochen.</p>';
   } catch (e) { $("events").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 $("events").addEventListener("click", async (e) => {
+  const c = e.target.closest("button[data-chat]");
+  if (c) { const id = Number(c.dataset.chat), bk = (data?.bookings ?? []).find((x) => Number(x.id) === id); location.hash = "posteingang"; openConv(id, bk?.["guest-name"] ?? "Gast", bk?.apartment?.name ?? ""); return; }
   const b = e.target.closest("button[data-ok]"); if (!b) return;
   const box = b.closest(".act"), accept = b.dataset.ok === "1";
   const time = box.querySelector("input[type=time]").value, note = box.querySelector("input[type=text]").value.trim();
