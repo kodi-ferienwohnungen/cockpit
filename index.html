@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=61">
 </head>
 <body>
 
@@ -72,7 +72,8 @@
   </section>
 
   <section class="view" id="v-posteingang">
-    <div class="top"><div><h1>Posteingang</h1><p>Gästenachrichten aus allen Portalen</p></div><button class="btn" type="button" data-reload>Aktualisieren</button></div>
+    <div class="top"><div><h1>Posteingang</h1><p>Gästenachrichten aus allen Portalen</p></div><button class="rl" type="button" data-reload aria-label="Aktualisieren" title="Aktualisieren"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4v5h-5"/></svg></button></div>
+    <div class="pills" id="inbox-f" role="group" aria-label="Unterhaltungen filtern"><button type="button" data-f="all">Alle</button><button type="button" data-f="new">Ungelesen</button><button type="button" data-f="air">Airbnb</button><button type="button" data-f="bkg">Booking.com</button><button type="button" data-f="dir">Direkt</button></div>
     <div class="inbox">
       <div class="threads" id="threads"></div>
       <div class="conv" id="conv"><p class="empty" style="padding:18px">Wähle links eine Unterhaltung.</p></div>
@@ -120,6 +121,6 @@
 
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=67"></script>
+<script src="app.js?v=68"></script>
 </body>
 </html>
