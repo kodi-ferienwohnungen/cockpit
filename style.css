@@ -57,13 +57,9 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:500}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 /* Posteingang */
-.inbox{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px;min-height:540px}
+.inbox{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;min-height:540px}
 .threads{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.th{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:14px 16px}
-.th.on{background:var(--acc-soft)}
-.th b{display:flex;align-items:center;gap:8px}.th small{display:block;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.th .new{width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:auto}
-.conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 130px);min-height:460px}
+.conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 210px);min-height:460px}
 /* Umsatz */
 .bars{display:flex;flex-direction:column;gap:12px}
 .br{display:grid;grid-template-columns:110px minmax(0,1fr) 90px;gap:10px;align-items:center;font-size:15px}
@@ -102,7 +98,6 @@ nav button.out{margin-top:8px;background:none;border:1px solid #ffffff33;color:#
 .tag.ok{background:#2fa35a22;color:light-dark(#1d7a3e,#8fe0aa)}.tag.no,.tag.cx{background:#e0303022;color:light-dark(#a32020,#ff9a9a)}.tag.new{background:#2f6fe01f;color:light-dark(#1d4fb0,#8fb4ff)}.tag.req{background:#f0a00026;color:light-dark(#8a5a00,#ffd27a)}
 .login .btn+.btn{margin-top:8px}#code{font-size:22px;letter-spacing:.3em;text-align:center}
 @media(max-width:860px){.inbox:not(.open) .conv{display:none}.inbox.open .threads{display:none}.inbox{min-height:0}}
-.th .tm{margin-left:auto;font-weight:400;font-size:12px;color:var(--mute);padding-left:8px}
 .bar[data-b]{cursor:pointer}
 .cal tr.prow{border-top:0}
 .cal tr.prow td{height:34px;border-top:1px dashed var(--line)}
@@ -190,7 +185,6 @@ nav a .n{background:#7fd8b9;color:#0f2a22;font-weight:600}
 nav .foot{color:#8fa39b}
 nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .kpi.hot{background:linear-gradient(135deg,#177a63,#1f9677);border-color:transparent}
-.th .new{background:var(--acc-ink)}
 .cal th.today,.cal th em{color:var(--acc-ink)}
 .tag{background:light-dark(#f0ece4,#222b27)}
 .br .track{background:light-dark(#f0ece4,#222b27)}
@@ -224,10 +218,6 @@ nav button.out{border-color:#ffffff2e;color:#c9d8d2}
 .hints-card{margin-bottom:16px;border-color:light-dark(#f0d48a,#5a4b1d)}
 
 /* Ungelesene Unterhaltungen */
-.th.unread{background:var(--acc-soft)}
-.th.unread b{font-weight:800}
-.th.unread small{color:var(--ink);font-weight:600}
-.th .nbadge{background:var(--acc);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;letter-spacing:.02em}
 
 /* Putzfirma: Kalender nur zum Ansehen */
 .is-cleaning #new-booking,.is-cleaning #selbar,.is-cleaning .cal-owner{display:none!important}
@@ -386,4 +376,36 @@ nav a .n{position:absolute;top:5px;left:calc(50% + 6px);margin:0;min-width:18px;
 .conv header{padding-top:calc(10px + env(safe-area-inset-top))}
 .ai{padding-bottom:calc(12px + env(safe-area-inset-bottom))}.kb .ai{padding-bottom:10px}
 body:has(.view.on .inbox.open){overflow:hidden}
+}
+
+/* Unterhaltungsliste (Aufbau wie bei Airbnb) */
+.rl{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:light-dark(#ebebe8,#222b27);color:var(--ink)}
+#v-posteingang .top{flex-wrap:nowrap;align-items:start}
+.pills{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 0 16px;padding:3px}.pills::-webkit-scrollbar{display:none}
+.pills button{flex:none;min-height:44px;padding:0 18px;border:0;border-radius:99px;background:light-dark(#ebebe8,#222b27);color:var(--ink);font-size:15px;font-weight:600}
+.pills button[aria-pressed=true]{background:light-dark(#222,#e9efec);color:light-dark(#fff,#111)}
+.th{display:flex;gap:18px;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:14px 16px}
+.th:hover{background:var(--bg)}.th.on{background:var(--acc-soft)}
+.pic{position:relative;flex:none;width:73px;height:82px}
+.pic>img:first-child,.pic .noimg{display:block;width:64px;height:64px;border-radius:16px;object-fit:cover;background:var(--line)}
+.pic .av,.pic .po{position:absolute;box-sizing:content-box;width:36px;height:36px;border:3px solid var(--panel);border-radius:50%;font-size:14px}
+.pic .av{left:15px;top:43px}
+.pic img.po{object-fit:cover}
+.pic .po{left:34px;top:20px;display:grid;place-items:center;color:#fff;font-weight:700}
+.po.air{background:var(--air)}.po.bkg{background:var(--bkg)}.po.dir{background:var(--dir);color:#2b2300}.po.blk{background:var(--blk);color:var(--ink)}
+.th.on .av{background:var(--panel)}.th.on .pic .av,.th.on .pic .po{border-color:var(--acc-soft)}
+.tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.l1{position:relative;display:flex;align-items:baseline;gap:8px;font-size:17px}
+.gn,.l2,.l3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l2,.l3{font-size:15px;color:var(--mute)}
+.th .tm{margin-left:auto;flex:none;font-size:13px;font-weight:400;color:var(--mute)}
+.unread .gn,.unread .l2{font-weight:600;color:var(--ink)}
+.nd{flex:none;align-self:center;width:9px;height:9px;border-radius:50%;background:#d92d4a}
+.sd{display:inline-block;width:8px;height:8px;border-radius:50%;background:#12833b;margin-right:6px;vertical-align:1px}
+@media(max-width:860px){
+.pills{margin:0 -16px 8px;padding:3px 16px}
+#v-posteingang:has(.inbox.open) .pills{display:none}
+body:has(#v-posteingang.on){background:var(--panel)}
+.threads{border:0;border-radius:0;box-shadow:none;overflow:visible}
+.th{padding:12px 0}.th.on{background:none}.th.on .av{background:var(--acc-soft)}.th.on .pic .av,.th.on .pic .po{border-color:var(--panel)}
 }

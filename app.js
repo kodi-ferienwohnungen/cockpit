@@ -24,6 +24,10 @@ const fmtD = (s) => fmt(parse(s), { day: "numeric", month: "numeric" });
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 const noteOf = (id) => (data?.notes || []).find((n) => Number(n.booking_id) === Number(id))?.note || "";
 
+const PHOTO = [[/for[eêè]t/i, "foret"], [/soleil/i, "soleil"], [/barr[eèé]t/i, "barret"]];
+const photo = (n) => { const p = PHOTO.find(([r]) => r.test(String(n || "")))?.[1]; return p ? `info/wohnung-${p}.jpg` : ""; };
+
+let inboxF = "all"; // Filter im Posteingang: all, new, air, bkg, dir
 let data = null, role = null, off = -14, cur = null, rates = {}, team = [];
 
 // ---------- Anmeldung ----------
@@ -137,12 +141,17 @@ function render() {
   // Posteingang
   $("unread").textContent = unread || ""; $("unread").style.display = unread ? "" : "none";
   const th = (data.threads?.threads ?? []).slice().sort((a, b) => String(b.latest_message?.created_at || "").localeCompare(String(a.latest_message?.created_at || "")));
-  const when = (t) => { const d = new Date(String(t.latest_message?.created_at || "").replace(" ", "T")); if (isNaN(d)) return ""; return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }); };
-  $("threads").innerHTML = th.map((t) => {
-    const b = B.find((x) => x.id === t.booking?.id);
-    const nw = unreadSet.has(t.booking?.id);
-    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b>${b ? `<span class="chb ${chan(b)}" title="${esc(CH[chan(b)])}">${{ air: "Airbnb", bkg: "Booking", dir: "Direkt", blk: "Sperre" }[chan(b)]}</span>` : '<i class="dot dir"></i>'}${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))}${b ? ` · ${esc(fmtD(b.arrival))}–${esc(fmtD(b.departure))}` : ""} · ${esc(t.latest_message?.text_content)}</small></button>`;
-  }).join("") || '<p class="empty" style="padding:16px">Keine Unterhaltungen.</p>';
+  // Daniel 23.12.2026: Liste wie bei Airbnb (Foto der Wohnung, Name, Nachricht, Status mit Zeitraum)
+  const when = (t) => { const s = String(t.latest_message?.created_at || ""), n = s ? diff(s) : NaN; return isNaN(n) ? "" : n === 0 ? s.slice(11, 16) : n === -1 ? "Gestern" : fmt(parse(s), { day: "numeric", month: "short" }); };
+  const state = (b) => { const a = diff(b.arrival), d = diff(b.departure); return d < 0 ? "" : d === 0 ? "Check-out heute" : a < 0 ? "Aktueller Gast" : a === 0 ? "Check-in heute" : a === 1 ? "Check-in morgen" : "Bestätigt"; };
+  const byId = new Map(B.map((b) => [b.id, b]));
+  const inFilter = (t) => { const id = t.booking?.id, b = byId.get(id); return inboxF === "all" || (inboxF === "new" ? unreadSet.has(id) || id === cur : !!b && chan(b) === inboxF); };
+  document.querySelectorAll("#inbox-f button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === inboxF)));
+  $("threads").innerHTML = th.filter(inFilter).map((t) => {
+    const id = t.booking?.id, b = byId.get(id), nw = unreadSet.has(id), ch = b && chan(b), img = photo(t.apartment?.name || b?.apartment?.name), st = b && state(b);
+    return `<button type="button" class="th${id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(id)}"><span class="pic" aria-hidden="true">${img ? `<img src="${img}" alt="">` : '<i class="noimg"></i>'}${b ? `<span class="po ${ch}">${{ air: "A", bkg: "B.", dir: "D", blk: "S" }[ch]}</span>` : '<img class="po" src="icon-192.png" alt="">'}<span class="av">${esc(initials(t.booking?.guest_name))}</span></span>
+      <span class="tx"><span class="l1"><span class="gn">${esc(t.booking?.guest_name)}</span>${b ? `<span class="vh">, ${esc(CH[ch])}</span>` : ""}<span class="tm">${esc(when(t))}</span>${nw ? '<i class="nd"></i><span class="vh">ungelesen</span>' : ""}</span><span class="l2">${esc(String(t.latest_message?.text_content ?? "").trim())}</span><span class="l3">${st ? `<i class="sd"></i>${esc(st)} · ` : ""}${b ? esc(fmtStay(b.arrival, b.departure)) + " · " : ""}${esc(short(t.apartment?.name))}</span></span></button>`;
+  }).join("") || `<p class="empty" style="padding:16px">${inboxF === "new" ? "Alles gelesen." : "Keine Unterhaltungen."}</p>`;
 
   // Umsatz
   revFlats = flats;
@@ -822,6 +831,7 @@ function showTpl(t) {
 }
 
 // ---------- Nachrichten ----------
+$("inbox-f").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { inboxF = b.dataset.f; render(); } });
 $("threads").addEventListener("click", (e) => {
   const b = e.target.closest(".th"); if (!b) return;
   const id = Number(b.dataset.id), t = data.threads.threads.find((x) => x.booking?.id === id);
