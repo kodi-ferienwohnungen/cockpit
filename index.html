@@ -2,8 +2,8 @@
 <html lang="de" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#18342d">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f2ec">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="KoDi">
 <title>KoDi Cockpit</title>
@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=59">
 </head>
 <body>
 
@@ -36,12 +36,13 @@
 <div class="app" id="app" hidden>
 <nav aria-label="Hauptmenü">
   <div class="logo">Ko<b>Di</b></div>
-  <a href="#heute" data-v="heute" class="owner">Heute</a>
-  <a href="#kalender" data-v="kalender" class="owner">Belegung</a>
-  <a href="#posteingang" data-v="posteingang" class="owner">Posteingang <span class="n" id="unread"></span></a>
-  <a href="#reinigung" data-v="reinigung">Reinigung</a>
-  <a href="#vorlagen" data-v="vorlagen" class="owner">Vorlagen</a>
-  <a href="#umsatz" data-v="umsatz" class="owner">Umsatz</a>
+  <a href="#heute" data-v="heute" class="owner"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Heute</a>
+  <a href="#kalender" data-v="kalender" class="owner"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>Belegung</a>
+  <a href="#posteingang" data-v="posteingang" class="owner"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3.5L12 20l-2.5-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>Posteingang <span class="n" id="unread"></span></a>
+  <a href="#reinigung" data-v="reinigung"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8zM18 14.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9zM18 2.5v4M16 4.5h4"/></svg>Reinigung</a>
+  <a href="#vorlagen" data-v="vorlagen" class="owner in-more">Vorlagen</a>
+  <a href="#umsatz" data-v="umsatz" class="owner in-more">Umsatz</a>
+  <button type="button" class="more" id="more" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menü</button>
   <button type="button" class="out" id="logout">Abmelden</button>
   <div class="foot">Live aus Smoobu. Airbnb und Booking.com laufen weiter über Smoobu.</div>
 </nav>
@@ -110,8 +111,15 @@
 </main>
 </div>
 
+<dialog id="more-dlg" class="sheet" aria-label="Menü">
+  <a href="#vorlagen" data-v="vorlagen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM9 12h6M9 16h4"/></svg>Vorlagen</a>
+  <a href="#umsatz" data-v="umsatz"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/></svg>Umsatz</a>
+  <button type="button" id="more-out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H14M10 12h10M16.5 8.5 20 12l-3.5 3.5"/></svg>Abmelden</button>
+  <button type="button" class="btn" id="more-x">Schließen</button>
+</dialog>
+
 <dialog id="dlg" class="dlg"><button type="button" class="x" data-close aria-label="Schließen">×</button><div id="dlg-body"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=65"></script>
+<script src="app.js?v=66"></script>
 </body>
 </html>

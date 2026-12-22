@@ -344,3 +344,29 @@ body:not(.is-cleaning) .cal-clean{display:none}
 /* Einzelne Reinigungskraft (Rolle cleaner): nur der eigene Kalender */
 .is-cleaner #codes-card-r,.is-cleaner #events-card,.is-cleaner #team-card,.is-cleaner .plan-mode,.is-cleaner #plan-filter,.is-cleaner .pc-legend i.none,.is-cleaner .pc-legend span:has(i.none),.is-cleaner .pc-legend span:has(i.occ){display:none!important}
 .ev .ev-chat{justify-self:start;padding:6px 12px;font-size:.9em}
+
+/* Handy: Menü als Leiste am unteren Rand */
+nav .ic,nav .more{display:none}
+.ic{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sheet{border:0;padding:12px 16px calc(16px + env(safe-area-inset-bottom));margin:auto auto 0;width:100%;max-width:560px;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0}
+.sheet::backdrop{background:#0008}
+.sheet a,.sheet button:not(.btn){display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:0 8px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-weight:500;text-decoration:none;text-align:left}
+.sheet a.on{color:var(--acc-ink)}
+.sheet .btn{width:100%;min-height:48px;margin-top:14px}
+@media(max-width:860px){
+:root{--tab:calc(62px + env(safe-area-inset-bottom))}
+html{scroll-padding-bottom:calc(var(--tab) + 12px)}
+main{padding-top:calc(20px + env(safe-area-inset-top));padding-bottom:calc(var(--tab) + 28px)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:20;flex-wrap:nowrap;gap:0;height:var(--tab);padding:0 4px env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line)}
+nav .logo,nav a.in-more,nav button.out{display:none}
+nav .ic{display:block}
+nav a,nav .more{position:relative;flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:0;height:100%;padding:0;border:0;border-radius:0;background:none;color:var(--mute);font-size:12px;font-weight:500;line-height:1.2}
+nav a:hover{background:none}
+nav a.on,nav .more.on{background:none;box-shadow:none;color:var(--acc-ink);font-weight:600}
+nav a .n{position:absolute;top:5px;left:calc(50% + 6px);margin:0;min-width:18px;padding:0 5px;background:#d92d4a;color:#fff;font-size:11px;line-height:18px;text-align:center}
+.conv{height:calc(100dvh - var(--tab) - env(safe-area-inset-top) - 32px)}
+#v-posteingang:has(.inbox.open) .top{display:none}
+.selbar{bottom:calc(var(--tab) + 10px)}
+}
+@media(max-width:860px){.back{align-items:center}}
+@media(max-width:360px){nav a,nav .more{flex:1 1 auto;font-size:11px}}
