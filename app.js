@@ -879,7 +879,7 @@ async function loadEvents() {
         const what = x.time_type === "checkout" ? "Check-out" : "Check-in";
         body = `<div class="q">${esc(x.guest_message)}${x.requested_time ? `<br><small>Gewünscht: ${esc(what)} ${esc(x.requested_time)} Uhr</small>` : ""}</div>`;
         if (x.status === "open") body += `<div class="act" data-id="${esc(x.id)}"><label>${esc(what)} um <input type="time" value="${esc((x.requested_time || "").padStart(5, "0"))}"></label><button class="btn pri" type="button" data-ok="1">Passt</button><input type="text" placeholder="Notiz (optional), z. B. erst ab 13 Uhr"><button class="btn" type="button" data-ok="0">Passt nicht</button><small class="sub" style="flex-basis:100%">Der Gast bekommt 10 Minuten danach automatisch eine Antwort.</small></div>`;
-        else body += `<div><span class="tag ${x.status === "accepted" ? "ok" : "no"}">${x.status === "accepted" ? `Bestätigt: ${esc(what)} ${esc(x.requested_time)} Uhr, in Smoobu eingetragen` : "Abgelehnt"}</span>${x.answer_note ? ` <small>${esc(x.answer_note)}</small>` : ""}</div>`;
+        else body += `<div><span class="tag ${x.status === "accepted" ? "ok" : "no"}">${x.status === "accepted" ? `Bestätigt: ${esc(what)} ${esc(x.requested_time)} Uhr, in Smoobu eingetragen` : x.status === "done" ? "Erledigt" : "Abgelehnt"}</span>${x.answer_note ? ` <small>${esc(x.answer_note)}</small>` : ""}</div>`;
       }
       // Daniel 22.12.2026: Inhaber kommt per Klick in den Chat, in dem der Gast gefragt hat
       const chat = role === "owner" && x.booking_id ? `<button type="button" class="btn ev-chat" data-chat="${esc(x.booking_id)}">Chat ansehen</button>` : "";
