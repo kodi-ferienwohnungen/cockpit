@@ -84,11 +84,20 @@ function views() { return role === "cleaner" ? ["reinigung"] : role === "cleanin
 function show() {
   const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0];
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
-  document.querySelectorAll("nav a").forEach((a) => { a.classList.toggle("on", a.dataset.v === v); a.hidden = !vs.includes(a.dataset.v); });
+  document.querySelectorAll("nav a, #more-dlg a").forEach((a) => { a.classList.toggle("on", a.dataset.v === v); a.hidden = !vs.includes(a.dataset.v); });
+  $("more").classList.toggle("on", v === "vorlagen" || v === "umsatz");
   if (v === "vorlagen" && role === "owner") loadTpl();
   if (v === "umsatz" && role === "owner") loadRev(revY);
 }
 addEventListener("hashchange", show);
+// Handy: Leiste unten, seltenere Punkte (Vorlagen, Umsatz, Abmelden) unter "Menü"
+document.querySelectorAll("nav a, #more-dlg a").forEach((a) => a.addEventListener("click", () => {
+  if (a.dataset.v === "posteingang") document.querySelector(".inbox").classList.remove("open");
+  $("more-dlg").close(); scrollTo(0, 0);
+}));
+$("more").addEventListener("click", () => $("more-dlg").showModal());
+$("more-out").addEventListener("click", () => $("logout").click());
+$("more-dlg").addEventListener("click", (e) => { if (e.target === $("more-dlg") || e.target.id === "more-x") $("more-dlg").close(); });
 
 // ---------- Darstellung ----------
 function render() {
