@@ -66,6 +66,11 @@ main{padding:24px max(16px,3vw) 40px;max-width:1240px;width:100%}
 .conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100dvh - 130px);min-height:460px}
 .conv header{padding:16px 18px;border-bottom:1px solid var(--line)}
 .conv header small{color:var(--mute)}
+.conv .who{all:unset;cursor:pointer;display:block;border-radius:8px}.conv .who .h3{display:block;font-size:1.17em;font-weight:700;margin:.5em 0 .2em}.conv .who:hover .h3,.conv .who:focus-visible .h3{text-decoration:underline}.conv .who:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.conv .who .h3 span{color:var(--mute);font-weight:400}
+.conv .apt{display:block;font-size:15px}
+.stay{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.stay span{font-size:14px;padding:3px 10px;border-radius:999px;background:light-dark(#f3ede5,#262b33)}
+.stay .st.now{background:var(--acc-soft);color:var(--acc);font-weight:600}.stay .st.past{opacity:.6}
 .msgs{flex:1;min-height:0;padding:18px;display:flex;flex-direction:column;gap:10px;overflow:auto}
 .m{max-width:80%;padding:10px 14px;border-radius:14px;background:light-dark(#f3ede5,#262b33)}
 .m.me{align-self:flex-end;background:var(--side);color:#fff}

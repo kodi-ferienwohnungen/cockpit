@@ -20,6 +20,7 @@ const street = (n) => STREET.find(([r]) => r.test(String(n || "")))?.[1];
 const short = (n) => (typeof role !== "undefined" && (role === "cleaning" || role === "cleaner") && street(n)) || String(n || "").split("/").pop().trim();
 const CH = { air: "Airbnb", bkg: "Booking.com", dir: "Eigene Buchung", blk: "Gesperrt" };
 const chan = (b) => b["is-blocked-booking"] ? "blk" : /airbnb/i.test(b.channel?.name) ? "air" : /direct/i.test(b.channel?.name) ? "dir" : /booking/i.test(b.channel?.name) ? "bkg" : "dir";
+const fmtD = (s) => fmt(parse(s), { day: "numeric", month: "numeric" });
 const nights = (b) => diff(b.departure) - diff(b.arrival);
 const noteOf = (id) => (data?.notes || []).find((n) => Number(n.booking_id) === Number(id))?.note || "";
 
@@ -131,7 +132,7 @@ function render() {
   $("threads").innerHTML = th.map((t) => {
     const b = B.find((x) => x.id === t.booking?.id);
     const nw = unreadSet.has(t.booking?.id);
-    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b>${b ? `<span class="chb ${chan(b)}" title="${esc(CH[chan(b)])}">${{ air: "Airbnb", bkg: "Booking", dir: "Direkt", blk: "Sperre" }[chan(b)]}</span>` : '<i class="dot dir"></i>'}${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))} · ${esc(t.latest_message?.text_content)}</small></button>`;
+    return `<button type="button" class="th${t.booking?.id === cur ? " on" : ""}${nw ? " unread" : ""}" data-id="${esc(t.booking?.id)}"><b>${b ? `<span class="chb ${chan(b)}" title="${esc(CH[chan(b)])}">${{ air: "Airbnb", bkg: "Booking", dir: "Direkt", blk: "Sperre" }[chan(b)]}</span>` : '<i class="dot dir"></i>'}${esc(t.booking?.guest_name)}${nw ? '<span class="nbadge">Neu</span>' : ""}<span class="tm">${esc(when(t))}</span></b><small>${esc(short(t.apartment?.name))}${b ? ` · ${esc(fmtD(b.arrival))}–${esc(fmtD(b.departure))}` : ""} · ${esc(t.latest_message?.text_content)}</small></button>`;
   }).join("") || '<p class="empty" style="padding:16px">Keine Unterhaltungen.</p>';
 
   // Umsatz
@@ -819,7 +820,16 @@ async function openConv(id, name, apt) {
   if ((data.unread ?? []).includes(id)) { data.unread = data.unread.filter((x) => x !== id); render(); }
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", Number(x.dataset.id) === id));
   document.querySelector(".inbox").classList.add("open"); scrollTo(0, 0);
-  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button><h3>${esc(name)}</h3><small>${esc(short(apt))}</small></header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
+  // Daniel 22.12.2026: im Chat sofort sehen, welche Wohnung und welcher Zeitraum; Name öffnet die Buchungsdetails
+  const bk = (data.bookings ?? []).find((x) => x.id === id);
+  const aptName = short(bk?.apartment?.name || apt), str = street(bk?.apartment?.name || apt);
+  let stay = "";
+  if (bk) {
+    const a = diff(bk.arrival), d = diff(bk.departure), n = nights(bk), g = (bk.adults || 0) + (bk.children || 0);
+    const st = d < 0 ? "abgereist" : a > 0 ? (a === 1 ? "reist morgen an" : `reist in ${a} Tagen an`) : a === 0 ? "reist heute an" : d === 0 ? "reist heute ab" : "ist gerade da";
+    stay = `<div class="stay"><span>${esc(fmtS(bk.arrival))} – ${esc(fmtS(bk.departure))}</span><span>${n} ${n === 1 ? "Nacht" : "Nächte"}</span>${g ? `<span>${g} ${g === 1 ? "Gast" : "Gäste"}</span>` : ""}<span class="st${d < 0 ? " past" : a <= 0 ? " now" : ""}">${esc(st)}</span></div>`;
+  }
+  $("conv").innerHTML = `<header><button type="button" class="btn back" id="back">← Alle Unterhaltungen</button>${bk ? `<button type="button" class="who" id="conv-who" title="Buchungsdetails öffnen"><span class="h3">${esc(name)} <span aria-hidden="true">›</span></span></button>` : `<h3>${esc(name)}</h3>`}<small class="apt">${esc(aptName)}${str && str !== aptName ? ` · ${esc(str)}` : ""}</small>${stay}</header><div class="msgs" id="msgs"><p class="empty">Lade Nachrichten …</p></div>
   <div class="ai"><label for="reply">Antwort schreiben</label><textarea id="reply"></textarea><div class="tools"><button type="button" class="btn" id="suggest">KI-Vorschlag</button><button type="button" class="btn pri" id="send">Senden</button></div><p class="msg" id="send-msg"></p></div>`;
   try {
     const m = await api("?action=messages&onlyRelatedToGuest=false&booking=" + cur);
@@ -831,6 +841,7 @@ async function openConv(id, name, apt) {
 }
 $("conv").addEventListener("click", async (e) => {
   if (e.target.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
+  if (e.target.closest("#conv-who")) { showBooking(cur); return; }
   if (e.target.id === "suggest") {
     e.target.disabled = true; $("send-msg").textContent = "KI schreibt einen Vorschlag …";
     try {
