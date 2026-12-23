@@ -409,3 +409,20 @@ body:has(#v-posteingang.on){background:var(--panel)}
 .threads{border:0;border-radius:0;box-shadow:none;overflow:visible}
 .th{padding:12px 0}.th.on{background:none}.th.on .av{background:var(--acc-soft)}.th.on .pic .av,.th.on .pic .po{border-color:var(--panel)}
 }
+
+/* Daniel 23.12.2026: Chatfenster am Computer größer (breiter, kompakter Kopf, mehr Platz für Nachrichten) */
+@media(min-width:861px){
+main:has(#v-posteingang.on){max-width:none}
+#v-posteingang .top{margin-bottom:12px;align-items:center}
+#v-posteingang .top h1{font-size:32px}
+#v-posteingang .top p{display:none}
+#v-posteingang .pills{margin-bottom:12px}
+.inbox{grid-template-columns:minmax(0,360px) minmax(0,1fr)}
+.conv{height:calc(100dvh - 160px);min-height:520px}
+.conv header{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 16px}
+.conv .who{grid-column:1;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;align-items:center;justify-items:start;text-align:left}
+.conv .who .av{grid-row:1/4;width:44px;height:44px;font-size:16px}
+.conv .who .nm,.conv .who .ln{grid-column:2}
+.conv .nm{margin-top:0}
+.det{grid-column:2}
+}
