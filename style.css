@@ -410,15 +410,16 @@ body:has(#v-posteingang.on){background:var(--panel)}
 .th{padding:12px 0}.th.on{background:none}.th.on .av{background:var(--acc-soft)}.th.on .pic .av,.th.on .pic .po{border-color:var(--panel)}
 }
 
-/* Daniel 23.12.2026: Chatfenster am Computer größer (breiter, kompakter Kopf, mehr Platz für Nachrichten) */
+/* Daniel 23.12.2026: Chatfenster am Computer so groß wie möglich: Seite scrollt nicht mehr, Liste scrollt für sich, Chat füllt den Rest */
 @media(min-width:861px){
-main:has(#v-posteingang.on){max-width:none}
-#v-posteingang .top{margin-bottom:12px;align-items:center}
-#v-posteingang .top h1{font-size:32px}
-#v-posteingang .top p{display:none}
-#v-posteingang .pills{margin-bottom:12px}
-.inbox{grid-template-columns:minmax(0,360px) minmax(0,1fr)}
-.conv{height:calc(100dvh - 160px);min-height:520px}
+main:has(#v-posteingang.on){max-width:none;padding-top:16px;padding-bottom:16px}
+#v-posteingang{position:relative}
+#v-posteingang .top{position:absolute;top:3px;right:0;margin:0}
+#v-posteingang .top>div{display:none}
+#v-posteingang .pills{margin:0 56px 12px 0}
+.inbox{grid-template-columns:minmax(0,360px) minmax(0,1fr);height:calc(100dvh - 94px);min-height:480px}
+.threads{overflow-y:auto;overscroll-behavior:contain}
+.conv{height:100%;min-height:0}
 .conv header{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 16px}
 .conv .who{grid-column:1;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;align-items:center;justify-items:start;text-align:left}
 .conv .who .av{grid-row:1/4;width:44px;height:44px;font-size:16px}
