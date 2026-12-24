@@ -976,7 +976,9 @@ const KIND = { new: ["new", "Neue Buchung"], cancel: ["cx", "Storniert"], update
 async function loadEvents() {
   try {
     const r = await api("?action=events");
-    const ev = (r.events ?? []).filter((x) => x.kind === "time_request" || !x.departure || diff(x.departure) >= -1);
+    // Daniel 25.12.2026: keine Stornos, Buchungen nur wenn die Anreise beim Eingang höchstens 3 Tage entfernt war (wie der Push in smoobu-webhook)
+    const lead = (x) => { const c = new Date(x.created_at); c.setHours(0, 0, 0, 0); return Math.round((parse(x.arrival) - c) / 864e5); };
+    const ev = (r.events ?? []).filter((x) => x.kind === "time_request" || (x.kind !== "cancel" && x.arrival && lead(x) <= 3 && diff(x.departure) >= -1));
     $("events").innerHTML = ev.map((x) => {
       const [k, label] = KIND[x.kind] || ["new", x.kind];
       const when = new Date(x.created_at).toLocaleString("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -991,7 +993,7 @@ async function loadEvents() {
       // Daniel 22.12.2026: Inhaber kommt per Klick in den Chat, in dem der Gast gefragt hat
       const chat = role === "owner" && x.booking_id ? `<button type="button" class="btn ev-chat" data-chat="${esc(x.booking_id)}">Chat ansehen</button>` : "";
       return `<div class="ev"><div class="h"><span class="tag ${k}">${esc(label)}</span><b>${esc(short(x.apartment))}</b><small>${esc(stay)}</small><small style="margin-left:auto">${esc(when)}</small></div>${body}${chat}</div>`;
-    }).join("") || '<p class="empty">Keine neuen Meldungen in den letzten drei Wochen.</p>';
+    }).join("") || '<p class="empty">Keine Anfragen oder kurzfristigen Buchungen in den letzten drei Wochen.</p>';
   } catch (e) { $("events").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 $("events").addEventListener("click", async (e) => {
