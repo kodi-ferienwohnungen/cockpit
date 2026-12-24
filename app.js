@@ -86,10 +86,11 @@ document.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("cl
 // ---------- Navigation ----------
 function views() { return role === "cleaner" ? ["reinigung"] : role === "cleaning" ? ["reinigung", "kalender"] : ["heute", "kalender", "posteingang", "reinigung", "vorlagen", "umsatz"]; }
 function show() {
-  const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0];
+  const vs = views(), h = location.hash.slice(1), v = vs.includes(h) ? h : vs[0], opened = !$("v-" + v).classList.contains("on");
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
   document.querySelectorAll("nav a, #more-dlg a").forEach((a) => { a.classList.toggle("on", a.dataset.v === v); a.hidden = !vs.includes(a.dataset.v); });
   $("more").classList.toggle("on", v === "vorlagen" || v === "umsatz");
+  if (v === "kalender" && opened) calToday(); // erst jetzt ist der Kalender sichtbar und lässt sich scrollen
   if (v === "vorlagen" && role === "owner") loadTpl();
   if (v === "umsatz" && role === "owner") loadRev(revY);
 }
@@ -437,7 +438,15 @@ function colX(n) { const th = $("cal").rows[0]?.cells[n - off + 1], name = $("ca
 const calBox = () => document.querySelector(".cal"), colW = () => $("cal").rows[0]?.cells[1]?.offsetWidth || 60;
 $("prev").addEventListener("click", () => calBox().scrollBy({ left: -7 * colW(), behavior: "smooth" }));
 $("next-wk").addEventListener("click", () => calBox().scrollBy({ left: 7 * colW(), behavior: "smooth" }));
-$("now").addEventListener("click", () => calBox().scrollTo({ left: colX(-2), behavior: "smooth" }));
+function calToday(behavior = "auto") { calBox().scrollTo({ left: colX(-2), behavior }); }
+$("now").addEventListener("click", () => calToday("smooth"));
+// App blieb über Mitternacht offen: "heute" neu bestimmen und alles neu zeichnen
+function newDay() {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  if (+t === +D0) return;
+  D0.setTime(+t);
+  if (data) { render(); calToday(); }
+}
 
 // Uhrzeiten für die Reinigung: 7:00 bis 20:00 im Viertelstundentakt (Auswahlliste statt Uhrzeitfeld, iPhone setzt sonst die aktuelle Zeit)
 function timeOpts(sel) {
@@ -1010,8 +1019,8 @@ async function checkUpdate() {
     if (v && MY_V && v !== MY_V && !document.querySelector("dialog[open]")) location.replace(location.pathname + "?v=" + v + location.hash);
   } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
-setInterval(checkUpdate, 10 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { newDay(); checkUpdate(); } });
+setInterval(() => { newDay(); checkUpdate(); }, 10 * 60 * 1000);
 checkUpdate();
 
 // ---------- Start ----------
