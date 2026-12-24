@@ -853,7 +853,31 @@ $("threads").addEventListener("click", (e) => {
   const id = Number(b.dataset.id), t = data.threads.threads.find((x) => x.booking?.id === id);
   openConv(id, t?.booking?.guest_name, t?.apartment?.name);
 });
+// Daniel 24.12.2026: am Handy ist der offene Chat ein eigener Schritt im Verlauf,
+// damit Zurückwischen zur Liste im Posteingang führt und nicht zur Startseite
+const phone = matchMedia("(max-width:860px)");
+let listY = 0; // Scrollposition der Liste vor dem Öffnen
+function closeConv() {
+  const box = document.querySelector(".inbox"); if (!box.classList.contains("open")) return;
+  box.classList.remove("open");
+  if ($("dlg").open) $("dlg").close();
+  if (phone.matches) scrollTo(0, listY);
+}
+addEventListener("popstate", () => {
+  const c = history.state?.chat; // nicht e.state: location.hash löst ebenfalls popstate aus
+  if (!c) { closeConv(); return; }
+  const box = document.querySelector(".inbox"); if (box.classList.contains("open") && cur === c.id) return;
+  if (cur === c.id) { box.classList.add("open"); scrollTo(0, 0); } else openConv(c.id, c.name, c.apt);
+});
+// Nach dem Neuladen ist kein Chat offen, der alte Eintrag im Verlauf zählt dann als Liste
+if (history.state?.chat) history.replaceState(null, "");
 async function openConv(id, name, apt) {
+  // Vor dem Umbau der Seite: das iPhone zeigt beim Wischen ein Bild vom Stand vor diesem Schritt
+  if (phone.matches) {
+    const st = { chat: { id, name: String(name || ""), apt: String(apt || "") } };
+    if (history.state?.chat) history.replaceState(st, "");
+    else { listY = $("v-posteingang").classList.contains("on") ? scrollY : 0; history.pushState(st, ""); }
+  }
   cur = id;
   if ((data.unread ?? []).includes(id)) { data.unread = data.unread.filter((x) => x !== id); render(); }
   document.querySelectorAll(".th").forEach((x) => x.classList.toggle("on", Number(x.dataset.id) === id));
@@ -921,7 +945,7 @@ if (window.visualViewport) {
 }
 $("conv").addEventListener("click", async (e) => {
   const btn = e.target.closest("button"); if (!btn) return;
-  if (btn.id === "back") { document.querySelector(".inbox").classList.remove("open"); return; }
+  if (btn.id === "back") { if (history.state?.chat) history.back(); else closeConv(); return; }
   if (btn.hasAttribute("data-details")) { showBooking(cur); return; }
   const id = cur, here = () => cur === id && btn.isConnected;
   if (btn.id === "suggest") {
