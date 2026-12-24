@@ -683,7 +683,11 @@ function showMember(id) {
 let tplData = null;
 const PH = ["Vorname", "Name", "Wohnung", "Anreise", "Abreise", "Nächte", "Personen", "Checkin", "Checkout", "Code"];
 const deD = (d) => d ? String(d).slice(0, 10).split("-").reverse().join(".") : "";
-function fillTpl(text, b) {
+// Du oder ihr: {für eine Person|für mehrere}, gewählt nach der Personenzahl der Buchung
+const DUIHR_CHIP = '<button type="button" class="chip" data-ph="du|ihr">{du|ihr}</button>';
+const DUIHR_HINT = "Du oder ihr: Schreib {Du kannst|Ihr könnt}. Bei einem Gast kommt der Teil vor dem Strich, bei mehreren der danach.";
+function fillTpl(text, b, many = (b?.adults ?? 0) + (b?.children ?? 0) > 1) {
+  text = String(text).replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, one, more) => many ? more : one);
   if (!b) return text;
   const name = String(b["guest-name"] ?? "").trim(), first = String(b.firstname ?? "").trim() || name.split(/\s+/)[0] || "";
   const v = { Vorname: first, Name: name, Wohnung: short(b.apartment?.name), Anreise: deD(b.arrival), Abreise: deD(b.departure), "Nächte": String(Math.round((parse(b.departure) - parse(b.arrival)) / 864e5)), Personen: String((b.adults ?? 0) + (b.children ?? 0)), Checkin: b["check-in"] || "16:00", Checkout: b["check-out"] || "10:00", Code: tplData?.codes?.[String(b.apartment?.id)] ?? "" };
@@ -751,7 +755,8 @@ function showAr(r) {
       <details${["air", "bkg", "dir"].some((c) => r.bodies?.[c]) ? " open" : ""}><summary class="sub" style="cursor:pointer">Eigene Antwort je Buchungsportal (z. B. Wäsche bei Airbnb inklusive)</summary>
         ${[["air", "Airbnb"], ["bkg", "Booking.com"], ["dir", "Direktbuchung"]].map(([c, n]) => `<label>${n} (leer = Antwort für alle)<textarea data-ch="${c}" rows="6">${esc(r.bodies?.[c] ?? "")}</textarea></label>`).join("")}
         <p class="sub">Reihenfolge: Antwort der Wohnung, sonst des Portals, sonst für alle. Ist nichts passendes eingetragen, bekommst du einen Hinweis zum selbst Antworten.</p></details>
-      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}</div>
+      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}${DUIHR_CHIP}</div>
+      <p class="sub">${DUIHR_HINT}</p>
       <label class="chkl act"><input type="checkbox" id="a-active"${r.active ? " checked" : ""}> Aktiv: automatisch antworten</label>
       <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
       ${r.id ? '<div class="danger"><button type="button" class="btn" id="a-del">Antwort löschen</button></div>' : ""}
@@ -796,8 +801,9 @@ function showTpl(t) {
       <fieldset><legend>Wohnungen (keine Auswahl = alle)</legend>${flats.map((f) => `<label class="chkl"><input type="checkbox" name="t-apt" value="${f.id}"${t.apartments?.map(Number).includes(Number(f.id)) ? " checked" : ""}> ${esc(short(f.name))}</label>`).join("")}</fieldset>
       <fieldset><legend>Buchungsportale (keine Auswahl = alle)</legend>${["air", "bkg", "dir"].map((c) => `<label class="chkl"><input type="checkbox" name="t-ch" value="${c}"${t.channels?.includes(c) ? " checked" : ""}> ${CH[c]}</label>`).join("")}</fieldset>
       <label>Text<textarea id="t-body" rows="12" required>${esc(t.body)}</textarea></label>
-      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}</div>
-      <details class="prev" open><summary>Vorschau${tplData?.sample ? " mit der Buchung von " + esc(tplData.sample["guest-name"]) : ""}</summary><div class="m" id="t-prev"></div></details>
+      <div class="chips">${PH.map((p) => `<button type="button" class="chip" data-ph="${p}">{${p}}</button>`).join("")}${DUIHR_CHIP}</div>
+      <p class="sub">${DUIHR_HINT}</p>
+      <details class="prev" open><summary>Vorschau${tplData?.sample ? " mit der Buchung von " + esc(tplData.sample["guest-name"]) : ""}</summary><label class="chkl"><input type="checkbox" id="t-many"> Mehrere Gäste</label><div class="m" id="t-prev"></div></details>
       <label class="chkl act"><input type="checkbox" id="t-active"${t.active ? " checked" : ""}> Aktiv: automatisch an Gäste senden</label>
       <p class="sub" id="t-warn" hidden>Achtung: Ist dieselbe Nachricht noch in Smoobu eingeschaltet, bekommt der Gast sie doppelt. Es werden nur Nachrichten verschickt, die ab jetzt fällig werden.</p>
       <div class="dlg-act"><button class="btn pri" type="submit">Speichern</button><button type="button" class="btn" data-close>Abbrechen</button></div>
@@ -806,8 +812,9 @@ function showTpl(t) {
     </form>`;
   $("dlg").classList.add("wide");
   $("t-trig").value = t.trigger; $("t-off").value = String(t.day_offset ?? 0); $("t-hour").value = String(t.send_hour ?? 10);
-  const upd = () => { $("t-when").hidden = $("t-trig").value === "booking"; $("t-prev").textContent = fillTpl($("t-body").value, tplData?.sample); $("t-warn").hidden = !$("t-active").checked || t.active; };
-  ["t-trig", "t-body", "t-active"].forEach((id) => $(id).addEventListener("input", upd)); $("t-active").addEventListener("change", upd); upd();
+  const upd = () => { $("t-when").hidden = $("t-trig").value === "booking"; $("t-prev").textContent = fillTpl($("t-body").value, tplData?.sample, $("t-many").checked); $("t-warn").hidden = !$("t-active").checked || t.active; };
+  const smp = tplData?.sample; $("t-many").checked = (smp?.adults ?? 0) + (smp?.children ?? 0) > 1;
+  ["t-trig", "t-body", "t-active", "t-many"].forEach((id) => $(id).addEventListener("input", upd)); $("t-active").addEventListener("change", upd); upd();
   $("dlg-body").querySelector(".chips").addEventListener("click", (e) => {
     const c = e.target.closest("[data-ph]"); if (!c) return;
     const ta = $("t-body"), s = ta.selectionStart ?? ta.value.length, txt = `{${c.dataset.ph}}`;
